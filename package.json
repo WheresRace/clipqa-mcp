@@ -19,6 +19,9 @@
     "node": ">=20"
   },
   "scripts": {
+    "study": "node --import tsx benchmarks/study/study.ts",
+    "improve": "node --import tsx benchmarks/study/improve.ts",
+    "build:kernel": "node kernel/build.mjs",
     "build": "tsc -p tsconfig.json",
     "check": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
@@ -63,6 +66,8 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.0.0",
     "@types/node": "^24.0.0",
+    "assemblyscript": "^0.28.21",
+    "esbuild": "^0.28.2",
     "tsx": "^4.20.0",
     "typescript": "^7.0.2",
     "vitest": "^5.0.0"

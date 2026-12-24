@@ -1,0 +1,15 @@
+{
+  "rounds": 120,
+  "kept": 74,
+  "trees": 72,
+  "limitChanges": 2,
+  "trainingClips": 399,
+  "candidates": 28288,
+  "heldBack": {
+    "found": 0.88,
+    "named": 0.38,
+    "alarms": 0.16666666666666666,
+    "extra": 0.08,
+    "value": 0.4883333333333333
+  }
+}

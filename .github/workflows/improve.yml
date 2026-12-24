@@ -1,0 +1,49 @@
+# Trains the scanner's judge: draws training clips on 16 machines, then runs the 1000-round improvement loop.
+# Start it from the Actions tab, or by pushing to a branch named improve/<anything>.
+name: Improve
+on:
+  workflow_dispatch:
+  push:
+    branches: ["improve/**"]
+permissions:
+  contents: read
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    env:
+      CLIPQA_STUDY_THREADS: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run improve -- --draw-only --step 1 --clean 6000 --shard ${{ matrix.shard }}/16
+      - run: mv benchmarks/study/.cache/train.bin train-${{ matrix.shard }}.bin
+      - uses: actions/upload-artifact@v4
+        with: { name: "clips-${{ matrix.shard }}", path: "train-*.bin", retention-days: 5 }
+  improve:
+    needs: draw
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { pattern: "clips-*", merge-multiple: true, path: clips }
+      - run: mkdir -p benchmarks/study/.cache && cat clips/train-*.bin > benchmarks/study/.cache/train.bin && rm -r clips
+      - run: node --max-old-space-size=12000 --import tsx benchmarks/study/improve.ts --step 1 --clean 6000 --trees 700 --tweaks 300
+      - run: node --import tsx benchmarks/study/dev.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model
+          path: |
+            src/scan/model.json
+            src/scan/thresholds.json
+            benchmarks/study/improve-log.json
+      - uses: actions/upload-artifact@v4
+        with: { name: held-back, path: benchmarks/study/.cache/held.bin, include-hidden-files: true, retention-days: 5 }
