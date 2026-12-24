@@ -6,7 +6,7 @@ import { difference } from "../../src/visual.js";
 import { summarize } from "../../src/metrics.js";
 import { describe } from "../../src/scan/model.js";
 import type { Region } from "../../src/types.js";
-import { drawClip, H, toYuv, W } from "./scenes.js";
+import { drawClip, H, toYuv, W, type Clip } from "./scenes.js";
 
 /** One training clip in five is never learned from, only used to check each round. */
 export const isHeld = (seed: number) => seed % 5 === 0;
@@ -21,8 +21,10 @@ export interface Drawn {
   rows?: Float32Array; labels?: Uint8Array;
 }
 
-export function run(job: Job): Drawn {
-  const clip = drawClip(job.seed, job.signature >= 0 ? signatures()[job.signature] : undefined), extractor = new Extractor(W, H, clip.fps);
+export const run = (job: Job): Drawn => examine(job, drawClip(job.seed, job.signature >= 0 ? signatures()[job.signature] : undefined));
+/** Everything the scanner measures in one clip. */
+export function examine(job: Job, clip: Clip): Drawn {
+  const extractor = new Extractor(W, H, clip.fps);
   let old: number[] | undefined;
   if (job.baseline) {
     const s = { fps: clip.fps, start: 0, scores: [0], means: [0], luma: [] as number[], sharp: [0], crushed: [0], blown: [0], rgb: [] as Array<[number, number, number]> };
