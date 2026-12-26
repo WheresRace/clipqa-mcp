@@ -1,4 +1,5 @@
 import type { ClipMetrics } from "./metrics.js";
+import type { FoundIssue } from "./scan/scan.js";
 
 export type SessionState = "recording" | "stopped" | "failed" | "interrupted";
 
@@ -69,6 +70,10 @@ export interface RecordingSession {
   /** Contact sheet from the last qa_review, reused as the roundtable's evidence image. */
   reviewSheet?: string;
   roundtable?: RoundtableRecord;
+  /** Where an imported clip came from, so the same file is not copied twice. */
+  source?: string;
+  /** Result of the last scan. */
+  scan?: { at: string; issues: FoundIssue[]; ignored: number; startSeconds: number; endSeconds: number };
 }
 
 export interface RoundtableRecord {

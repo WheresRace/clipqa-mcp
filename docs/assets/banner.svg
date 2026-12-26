@@ -1,62 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
-  <title id="title">ClipQA MCP</title>
-  <desc id="desc">A timeline of application frames being inspected by an AI quality assurance system.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1920" height="480" viewBox="0 0 1280 320">
+  <title>ClipQA — visual testing for AI agents</title>
+  <desc>A sunset over a mountain lake in three frames. The middle frame tears across the sun.</desc>
   <defs>
-    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#080b16"/>
-      <stop offset="0.55" stop-color="#111a36"/>
-      <stop offset="1" stop-color="#20104a"/>
-    </linearGradient>
-    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#38bdf8"/>
-      <stop offset="1" stop-color="#a78bfa"/>
-    </linearGradient>
-    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
-      <feGaussianBlur stdDeviation="9" result="blur"/>
-      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
+    <linearGradient id="night" x2="1" y2=".3"><stop stop-color="#0b111e"/><stop offset="1" stop-color="#19192e"/></linearGradient>
+    <linearGradient id="dusk" x2="0" y2="1"><stop stop-color="#504eb4"/><stop offset=".48" stop-color="#dc759a"/><stop offset=".7" stop-color="#ffac75"/><stop offset="1" stop-color="#ffcf84"/></linearGradient>
+    <linearGradient id="water" x2="0" y2="1"><stop stop-color="#a85b96"/><stop offset="1" stop-color="#353571"/></linearGradient>
+    <pattern id="ticks" width="20" height="9" patternUnits="userSpaceOnUse"><path stroke="#646589" stroke-width="2" d="M1 0v7"/></pattern>
+    <g id="land">
+      <path fill="url(#dusk)" d="M0 0h208v164H0z"/>
+      <path fill="#fff2da" d="M23 20h2v2h-2zM54 32h2v2h-2zM147 18h2v2h-2zM162 51h2v2h-2zM93 12h2v2h-2zM176 22h2v8h-2zM173 25h8v2h-8z"/>
+      <circle cx="106" cy="77" r="36" fill="#ffedaa"/>
+      <path fill="#ffae88" d="M70 80h73v2H70zM69 87h74v3H69zM72 95h70v4H72z"/>
+      <path fill="#9b568e" d="M0 72h24V62h8v-6h7v7h6v9h9v8h9v-6h8v6h8v6h6v5h8v7h22v-6h8v-8h8v-5h7v-8h10V60h8v5h7v10h10v8h35v37H0z"/>
+      <path fill="#554082" d="M0 58h9v8h7v6h9v7h7v8h10v-5h5v-5h8v7h8v6h7v6h8v5h14v5h28v-4h9v-5h10v-7h9v-8h6v-4h8v-6h7v-8h7v-7h6v-7h8v-8h9v-7h9v85H0z"/>
+      <path fill="url(#water)" d="M0 109h208v55H0z"/>
+      <path fill="#ffaa80" d="M76 109h61v2H76zM86 114h43v2H86zM96 119h33v2H96zM83 123h32v2H83zM98 129h24v2H98zM100 135h12v2h-12zM87 139h19v2H87zM109 144h8v2h-8z"/>
+      <path fill="#2d285b" d="M0 73h7v6h7v7h8v6h9v5h10v-3h7v5h6v4h7v4h7v3h11v3H0zM208 65h-6v8h-7v8h-9v8h-8v6h-11v6h-9v5h-10v5h-12v4h72z"/>
+      <path fill="#161831" d="M0 88h8v7h8v8h10v7h9v6h9v5h15v4h15v3H43v4h-9v5h13v4h14v4h9v3h15v6h15v10H0zM208 90h-7v7h-12v7h-7v8h-6v6h-11v5h-15v3h-14v2h39v6h-11v6h-11v5h-9v5h-15v6h-10v8h89z"/>
+    </g>
+    <clipPath id="panel"><rect width="208" height="164" rx="7"/></clipPath>
   </defs>
-  <rect width="1200" height="360" rx="28" fill="url(#background)"/>
-  <circle cx="1020" cy="40" r="240" fill="#7c3aed" opacity=".12"/>
-  <circle cx="1130" cy="310" r="170" fill="#0ea5e9" opacity=".10"/>
-  <g transform="translate(72 72)">
-    <rect width="216" height="152" rx="16" fill="#151b2f" stroke="#334155" stroke-width="2"/>
-    <rect x="14" y="14" width="188" height="110" rx="10" fill="#222b46"/>
-    <circle cx="108" cy="69" r="31" fill="#38bdf8" opacity=".9"/>
-    <path d="M98 52l31 17-31 18z" fill="#08111f"/>
-    <rect x="14" y="135" width="112" height="5" rx="2.5" fill="#475569"/>
-    <rect x="14" y="135" width="64" height="5" rx="2.5" fill="#38bdf8"/>
-    <circle cx="78" cy="137.5" r="6" fill="#e0f2fe"/>
+  <rect width="1280" height="320" rx="20" fill="url(#night)"/>
+  <text x="61" y="168" font-family="Segoe UI, sans-serif" font-size="115" font-weight="700" letter-spacing="-6" fill="#faf9ff">Clip<tspan fill="#78f5d0">QA</tspan></text>
+  <text x="69" y="230" font-family="Segoe UI, sans-serif" font-size="25" font-weight="500" fill="#cdcde0">Visual testing for AI agents</text>
+  <g transform="translate(546 69)">
+    <path fill="url(#ticks)" d="M0 -27h660v9H0z"/>
+    <use xlink:href="#land" clip-path="url(#panel)"/>
+    <g transform="translate(226)" clip-path="url(#panel)">
+      <use xlink:href="#land"/>
+      <path fill="#ff5162" d="M0 54h208v21H0z"/>
+      <svg y="54" width="208" height="21" viewBox="0 54 208 21" overflow="hidden"><use xlink:href="#land" x="28"/><use xlink:href="#land" x="-180"/></svg>
+      <path fill="#ffe3ea" d="M51 52h74v2H51zM157 73h36v2h-36zM15 58h24v3H15z"/>
+      <path fill="#73ffdd" d="M18 75h82v3H18zM151 66h57v2h-57zM127 47h32v2h-32z"/>
+      <path fill="#f85388" d="M0 51h70v3H0zM78 72h25v3H78zM114 80h66v2h-66z"/>
+    </g>
+    <g transform="translate(452)"><use xlink:href="#land" clip-path="url(#panel)"/></g>
+    <rect x="221" y="-5" width="218" height="174" rx="11" fill="none" stroke="#78f5d0" stroke-width="3"/>
+    <path fill="#78f5d0" d="M322 -33h16v9l-8 9-8-9z"/>
+    <g font-family="Consolas, monospace" font-size="17" text-anchor="middle" fill="#bbbcd4">
+      <text x="104" y="198">0144</text><text x="330" y="198" fill="#78f5d0">0145</text><text x="556" y="198">0146</text>
+    </g>
   </g>
-  <g transform="translate(334 91)">
-    <path d="M0 58h91" stroke="url(#accent)" stroke-width="4" stroke-linecap="round"/>
-    <path d="M76 44l17 14-17 14" fill="none" stroke="#a78bfa" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-  </g>
-  <g transform="translate(460 67)">
-    <rect width="112" height="82" rx="12" fill="#1e293b" stroke="#475569"/>
-    <rect x="10" y="10" width="92" height="62" rx="7" fill="#25314f"/>
-    <rect x="24" y="47" width="65" height="10" rx="5" fill="#38bdf8"/>
-    <rect x="590" y="0" width="112" height="82" rx="12" fill="#1e293b" stroke="#475569"/>
-    <rect x="600" y="10" width="92" height="62" rx="7" fill="#25314f"/>
-    <rect x="614" y="47" width="65" height="10" rx="5" fill="#38bdf8"/>
-    <rect x="147" y="0" width="112" height="82" rx="12" fill="#1e293b" stroke="#475569"/>
-    <rect x="157" y="10" width="92" height="62" rx="7" fill="#25314f"/>
-    <rect x="171" y="47" width="65" height="10" rx="5" fill="#38bdf8"/>
-    <rect x="295" y="0" width="112" height="82" rx="12" fill="#321f4d" stroke="#c084fc" stroke-width="2" filter="url(#glow)"/>
-    <rect x="305" y="10" width="92" height="62" rx="7" fill="#40265d"/>
-    <rect x="319" y="34" width="65" height="10" rx="5" fill="#fb7185"/>
-    <path d="M374 16l17 17M391 16l-17 17" stroke="#fda4af" stroke-width="3"/>
-    <rect x="443" y="0" width="112" height="82" rx="12" fill="#1e293b" stroke="#475569"/>
-    <rect x="453" y="10" width="92" height="62" rx="7" fill="#25314f"/>
-    <rect x="467" y="47" width="65" height="10" rx="5" fill="#38bdf8"/>
-    <path d="M0 112h702" stroke="#334155" stroke-width="4" stroke-linecap="round"/>
-    <circle cx="56" cy="112" r="6" fill="#64748b"/>
-    <circle cx="203" cy="112" r="6" fill="#64748b"/>
-    <circle cx="351" cy="112" r="9" fill="#fb7185" filter="url(#glow)"/>
-    <circle cx="499" cy="112" r="6" fill="#64748b"/>
-    <circle cx="646" cy="112" r="6" fill="#64748b"/>
-  </g>
-  <text x="72" y="286" font-family="Segoe UI, Arial, sans-serif" font-size="50" font-weight="700" fill="#f8fafc">ClipQA</text>
-  <text x="252" y="286" font-family="Segoe UI, Arial, sans-serif" font-size="50" font-weight="700" fill="url(#accent)">MCP</text>
-  <text x="72" y="320" font-family="Segoe UI, Arial, sans-serif" font-size="18" fill="#94a3b8" letter-spacing="1.2">RECORD  ·  REWIND  ·  INSPECT  ·  VERIFY</text>
 </svg>

@@ -1,0 +1,42 @@
+# The study: tests the scanner on drawn scenes it was never trained on.
+# Start it from the Actions tab, or by pushing to a branch named study/<anything>. Results are in the "study" artifact.
+name: Study
+on:
+  workflow_dispatch:
+  push:
+    branches: ["study/**"]
+permissions:
+  contents: read
+env:
+  CLIPQA_STUDY_THREADS: 4
+jobs:
+  scenes:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run study -- --shard ${{ matrix.shard }}/16
+      - run: mkdir out && cp benchmarks/study/.cache/part-*.json out/
+      - uses: actions/upload-artifact@v4
+        with: { name: "part-${{ matrix.shard }}", path: out, retention-days: 5 }
+  report:
+    needs: scenes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { pattern: "part-*", merge-multiple: true, path: parts }
+      - run: npm run study -- --merge parts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: study
+          path: |
+            docs/study

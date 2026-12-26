@@ -5,11 +5,13 @@ import { MediaProcessor } from "./media.js";
 
 export const SEGMENT_SECONDS = 2;
 export function segmentArgs(directory: string, fps: number): string[] {
-  return ["-g", String(fps * SEGMENT_SECONDS), "-force_key_frames", `expr:gte(t,n_forced*${SEGMENT_SECONDS})`, "-f", "segment", "-segment_time", String(SEGMENT_SECONDS), "-reset_timestamps", "1", path.join(directory, "part-%08d.ts")];
+  // Matroska avoids the MPEG-TS demuxer that fails on the bundled Linux FFmpeg.
+  return ["-g", String(fps * SEGMENT_SECONDS), "-force_key_frames", `expr:gte(t,n_forced*${SEGMENT_SECONDS})`, "-f", "segment", "-segment_time", String(SEGMENT_SECONDS), "-reset_timestamps", "1", path.join(directory, "part-%08d.mkv")];
 }
 
 export async function segmentFiles(directory: string): Promise<string[]> {
-  return (await fs.readdir(directory)).filter(name => /^part-\d{8}\.ts$/.test(name)).sort();
+  // Include interrupted recordings from pre-0.5 versions.
+  return (await fs.readdir(directory)).filter(name => /^part-\d{8}\.(?:mkv|ts)$/.test(name)).sort();
 }
 
 export async function pruneSegments(directory: string, seconds: number): Promise<void> {
@@ -28,7 +30,7 @@ export async function finalizeReplay(directory: string, output: string, seconds:
   await fs.writeFile(list, files.map(name => `file '${name}'`).join("\n"));
   const joined = path.join(directory, "joined.mp4");
   let result = await runner.run(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "1", "-i", list, "-an", "-c:v", "copy", joined]);
-  if (result.code) throw new Error(`Cannot join replay segments: ${result.stderr.slice(-800)}`);
+  if (result.code) throw new Error(`Cannot join replay segments: ${result.stderr.slice(-800) || `FFmpeg exited with code ${result.code}`}`);
   const duration = await media.duration(joined);
   const trim = Math.max(0, duration - seconds);
   result = await runner.run(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-ss", String(trim), "-i", joined, "-t", String(seconds), "-an", ...(trim > 0 ? ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "24"] : ["-c:v", "copy"]), "-movflags", "+faststart", output]);

@@ -82,7 +82,7 @@ async function draw(): Promise<void> {
   let last: Source | undefined;
   for (const { s, turn } of jobs) {
     if (last && last !== s && last.url) await fs.rm(last.video, { force: true });
-    last = s; await fetchVideo(s);
+    last = s; if (process.env.STUDY_VERBOSE) console.log(`[${((Date.now() - started) / 1000).toFixed(1)}s] ${s.app} turn ${turn}`); await fetchVideo(s);
     const seed = seedOf(s, turn); if (done.has(seed)) continue;
     const piece = await stretch(s, turn); if (!piece) continue;
     const signature = turn % 3 === 0 ? -1 : Math.floor(random(seed)() * count), clip = drawClip(seed, signature < 0 ? undefined : signatures()[signature], piece.real);
@@ -97,19 +97,32 @@ async function draw(): Promise<void> {
 async function* drawn(): AsyncGenerator<Drawn> { for (const f of (await fs.readdir(folder)).filter(f => f.startsWith(`real-${SET}-`)).sort()) yield* readClips(path.join(folder, f)); }
 
 async function report(): Promise<void> {
+  const minGroup = Number(text("first-group") ?? 1), minConfidence = Number(text("min-confidence") ?? 0);
+  const seen = new Set<number>(), recordings = new Set<number>();
+  const outcomes = ["seed,signature,found,named,extra_reports,baseline_hit"];
   const by = new Map<string, number[]>(), kinds = new Map<string, number>(), t = { clean: 0, alarmed: 0, oldAlarmed: 0, n: 0, found: 0, named: 0, old: 0, exact: 0, extra: 0 }, apps = new Set<string>();
   for await (const d of drawn()) {
     if (SET === "train" && d.seed % 5) continue;
-    const { issues } = decide(d.evidence), o = judge(d, issues); apps.add(d.background);
+    if (Number(d.background.match(/^app-(\d+)$/)?.[1] ?? 1) < minGroup) continue;
+    if (seen.has(d.seed)) throw new Error("Duplicate seed. Use a fresh cache for a new split or shard count.");
+    seen.add(d.seed);
+    recordings.add(Math.floor(d.seed / 1000));
+    const issues = decide(d.evidence).issues.filter(i => i.confidence >= minConfidence), o = judge(d, issues); apps.add(d.background);
+    const baseline = d.truth ? d.old?.some(f => f >= d.truth!.on - 1 && f <= d.truth!.off + 1) : Boolean(d.old?.length);
+    outcomes.push([d.seed, d.truth ? signatures()[d.signature]!.id : "untouched", +o.found, +o.named, o.extra, Number(baseline ?? false)].join(","));
     if (!d.truth) { t.clean++; if (issues.length) t.alarmed++; if (d.old?.length) t.oldAlarmed++; for (const i of issues) kinds.set(i.family, (kinds.get(i.family) ?? 0) + 1); continue; }
     const s = signatures()[d.signature]!; t.n++; if (o.found) { t.found++; if (o.timing === 0) t.exact++; } if (o.named) t.named++; if (o.extra) t.extra++; if (d.old?.some(f => f >= d.truth!.on - 1 && f <= d.truth!.off + 1)) t.old++;
     for (const k of [s.family, `strength ${s.strength}`, `length ${s.duration}`, `size ${s.extent}`]) { const v = by.get(k) ?? [0, 0, 0]; v[0]!++; if (o.found) v[1]!++; if (o.named) v[2]!++; by.set(k, v); }
   }
-  const p = (k: number, n: number) => { const [a, b] = interval(k, n); return `${(k / n * 100).toFixed(1)}% (${(a * 100).toFixed(1)}% to ${(b * 100).toFixed(1)}%)`; };
+  if (!t.n || !t.clean) throw new Error("No usable comparison. Draw both injected and untouched stretches before reporting.");
+  const p = (k: number, n: number) => { if (!n) return "n/a"; const [a, b] = interval(k, n); return `${(k / n * 100).toFixed(1)}% (${(a * 100).toFixed(1)}% to ${(b * 100).toFixed(1)}%)`; };
   const rows: Array<[string, string]> = [["Oddities found", p(t.found, t.n)], ["Named with the right kind", p(t.named, t.n)], ["Found at the exact first frame", p(t.exact, t.found)], ["Untouched stretches with a report", p(t.alarmed, t.clean)], ["Extra report next to an oddity", p(t.extra, t.n)], ...(SET === "test" ? [["Oddities found by v0.4", p(t.old, t.n)], ["Untouched stretches flagged by v0.4", p(t.oldAlarmed, t.clean)]] as Array<[string, string]> : [])];
-  const markdown = `| Measure | Result |\n|---|---|\n${rows.map(r => `| ${r[0]} | ${r[1]} |`).join("\n")}\n\n${t.n} stretches with an oddity and ${t.clean} untouched ones, from ${apps.size} apps.\n\n| Group | Clips | Found | Named correctly |\n|---|---:|---:|---:|\n${[...by].sort((a, b) => a[0].localeCompare(b[0])).map(([k, [n, f, m]]) => `| ${k} | ${n} | ${(f! / n! * 100).toFixed(0)}% | ${(m! / n! * 100).toFixed(0)}% |`).join("\n")}\n`;
+  const markdown = `# Recorded footage with minimum confidence ${minConfidence}\n\n| Measure | Result |\n|---|---|\n${rows.map(r => `| ${r[0]} | ${r[1]} |`).join("\n")}\n\n${t.n} stretches with an oddity and ${t.clean} untouched ones, from ${recordings.size} recordings across ${apps.size} window-title groups.\n\n| Group | Clips | Found | Named correctly |\n|---|---:|---:|---:|\n${[...by].sort((a, b) => a[0].localeCompare(b[0])).map(([k, [n, f, m]]) => `| ${k} | ${n} | ${(f! / n! * 100).toFixed(0)}% | ${(m! / n! * 100).toFixed(0)}% |`).join("\n")}\n`;
   console.log(markdown); console.log("reported on untouched footage:", [...kinds].sort((a, b) => b[1] - a[1]).map(([a, b]) => `${a}=${b}`).join(" "));
-  if (output && !output.startsWith("--")) await fs.writeFile(output, markdown);
+  if (output && !output.startsWith("--")) {
+    await fs.writeFile(output, markdown);
+    if (output.endsWith(".md")) await fs.writeFile(output.slice(0, -3) + ".csv", outcomes.join("\n") + "\n");
+  }
 }
 
 /** The frames before, during and after each alarm on untouched footage, so a person can say if it is real. */

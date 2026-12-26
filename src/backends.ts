@@ -29,7 +29,7 @@ export function captureInput(backend: Backend, target: CaptureTarget, fps: numbe
       if (!target.title && !target.hwnd) throw new Error("Provide an exact window title or HWND.");
       return ["-f", "gdigrab", "-framerate", String(fps), "-draw_mouse", String(Number(mouse)), "-thread_queue_size", "64", "-i", target.title ? `title=${target.title}` : `hwnd=${target.hwnd}`];
     case "x11grab":
-      if (!target.windowId || !/^(?:0x[\da-fA-F]+|[1-9]\d*)$/.test(target.windowId) || BigInt(target.windowId) === 0n) throw new Error("Provide a nonzero X11 windowId from list_windows or xwininfo.");
+      if (!target.windowId || !/^(?:0x[\da-fA-F]+|[1-9]\d*)$/.test(target.windowId) || BigInt(target.windowId) === 0n) throw new Error("Provide a nonzero X11 windowId from list_sources.");
       if (!target.display || !/^(?:[\w.-]+)?:\d+(?:\.\d+)?$/.test(target.display)) throw new Error("Provide an X11 display such as :0.0 (or set DISPLAY).");
       return ["-f", "x11grab", "-framerate", String(fps), "-draw_mouse", String(Number(mouse)), "-window_id", target.windowId, "-i", target.display];
     case "avfoundation":

@@ -194,8 +194,14 @@ export function decide(e: Evidence, options: DecideOptions = {}): { issues: Issu
     if (Math.min(before, last, after, act[off]!) >= p.freezeMotion && last >= .5 * before && act[off]! >= .5 * after && Math.max(...act.slice(on, off)) < p.freezeRatio * Math.min(last, after)) freezes.push([on, off]);
     on = off;
   }
-  const gaps = freezes.slice(1).map(([on], i) => on - freezes[i]![0]), steadyGap = gaps.length >= 5 && gaps.filter(g => Math.abs(g - median(gaps)) <= 1).length >= gaps.length * .8 && median(gaps) <= 4;
-  if (!steadyGap) for (const [on, off] of freezes) {
+  // A recorder can repeat frames when it samples faster than the app renders.
+  // Only discount short repeats that are common locally. A longer stall in the
+  // same clip still matters, as does an isolated one-frame hitch.
+  for (const [on, off] of freezes) {
+    if (off - on <= 2) {
+      const nearby = freezes.filter(([start, end]) => Math.abs(start - on) <= e.fps / 2 && end - start >= off - on);
+      if (nearby.length >= 4) continue;
+    }
     if (hits.some(h => h.full && together(h, { on, off }, 0))) continue;
     add({ family: "hitch", variant: act[off]! > 1.5 * median(act.slice(off + 1, off + 5)) ? "catches-up" : "resumes", on, off, box: whole, area: 1, strength: 40, margin: median(act.slice(Math.max(1, on - 4), on)) / p.freezeMotion });
   }

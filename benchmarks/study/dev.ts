@@ -19,7 +19,7 @@ const show = (d: Drawn) => {
   if (o.found && !o.named) { const m = wrong.get(s.family) ?? new Map<string, number>(); for (const i of issues) m.set(i.family, (m.get(i.family) ?? 0) + 1); wrong.set(s.family, m); }
   if (!o.found && (!focus || s.family === focus) && misses.length < 25) misses.push(`${d.seed} ${s.id} ${d.background} fps${d.fps} at ${d.truth!.on}-${d.truth!.off} change ${d.truth!.change.toFixed(0)}${issues.length ? ` got ${issues.map(i => `${i.family}@${i.on}`).join()}` : ""}`);
 };
-for await (const d of readClips(HELD)) show(d);
+for await (const d of readClips(HELD)) if (d.seed < 20_000_000) show(d); // drawn scenes only; real.ts reports real footage
 for (const [k, [n, f, m]] of by) console.log(k.padEnd(20), String(n).padStart(5), `found ${(f! / n! * 100).toFixed(0)}%`.padEnd(12), `named ${(m! / n! * 100).toFixed(0)}%`, wrong.has(k) ? [...wrong.get(k)!].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([a, b]) => `${a}:${b}`).join(" ") : "");
 console.log(`\nFOUND ${(found / total * 100).toFixed(1)}%  NAMED ${(named / total * 100).toFixed(1)}%  CLEAN CLIPS ALARMED ${(alarmed / clean * 100).toFixed(1)}% of ${clean}  extra issues in ${(extraClips / total * 100).toFixed(1)}% of oddity clips  ${(ms / frames).toFixed(2)} ms/frame  ${((Date.now() - started) / 1000).toFixed(0)}s`);
 console.log("alarms by scene:", [...alarms].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([a, b]) => `${a}=${b}`).join("  ")); console.log("alarms by kind:", [...alarmKinds].map(([a, b]) => `${a}=${b}`).join("  "));

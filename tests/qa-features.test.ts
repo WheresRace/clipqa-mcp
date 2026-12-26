@@ -9,7 +9,9 @@ import { analyzeMotion, estimateLag, motionSeries } from "../src/visual.js";
 import { blenderOrbitScript, locateViews, orbitViews, robloxOrbitScript } from "../src/orbit.js";
 import { CHECKPOINTS, checklistText, scoreFindings } from "../src/qa.js";
 import { LogWatcher, parseLogLine } from "../src/logs.js";
-import { createServer, eventsNear, lagFromEvents, VERSION, zoomRegion } from "../src/server.js";
+import { createServer, VERSION } from "../src/server.js";
+import { lagFromEvents } from "../src/tools/compare.js";
+import { eventsNear } from "../src/tools/shared.js";
 import { resolveConfig } from "../src/config.js";
 import { NodeCommandRunner } from "../src/process-runner.js";
 import { SessionStore } from "../src/session-store.js";
@@ -39,11 +41,10 @@ describe("crop and zoom", () => {
     const wgc = buildCaptureArgs({ hwnd: "1" }, "r.mp4", { fps: 30, maxSeconds: 10, drawMouse: false, encoder: "libx264", crop, backend: "gfxcapture" });
     expect(wgc[wgc.indexOf("-filter_complex") + 1]).toContain("fps=30,crop=trunc(iw*0.5/2)*2");
   });
-  it("turns grid cells, ranges and center zooms into regions", () => {
+  it("turns grid cells and ranges into regions", () => {
     expect(regionFromCells("B2", 4, 2)).toEqual({ x: .25, y: .5, width: .25, height: .5 });
     expect(regionFromCells("C2:B1", 4, 2)).toEqual({ x: .25, y: 0, width: .5, height: 1 });
     expect(() => regionFromCells("E1", 4, 2)).toThrow("outside");
-    expect(zoomRegion({ center: { x: 1, y: 0 }, factor: 4, gridColumns: 6, gridRows: 4 })).toEqual({ x: .75, y: 0, width: .25, height: .25 });
   });
 });
 
@@ -173,11 +174,9 @@ describe("real video QA features", () => {
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(b), client.connect(a)]);
     try {
-      const imported = await client.callTool({ name: "import_clip", arguments: { filePath: orbit } }) as { content: Array<{ text: string }> };
-      const id = JSON.parse(imported.content[0]!.text).id;
-      const plan = await client.callTool({ name: "orbit_plan", arguments: { engine: "roblox", target: "workspace.Rig", azimuthSteps: 4, elevations: [0], zoomLevels: [1], holdSeconds: .6, leadSeconds: 0 } }) as { content: Array<{ type: string; text: string }> };
+      const plan = await client.callTool({ name: "orbit", arguments: { step: "plan", engine: "roblox", target: "workspace.Rig", azimuthSteps: 4, elevations: [0], zoomLevels: [1], holdSeconds: .6, leadSeconds: 0 } }) as { content: Array<{ type: string; text: string }> };
       expect(plan.content[1]!.text).toContain("workspace.Rig");
-      const sheet = await client.callTool({ name: "orbit_sheet", arguments: { sessionId: id, azimuthSteps: 4, elevations: [0], zoomLevels: [1], holdSeconds: .6, leadSeconds: 0 } }) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
+      const sheet = await client.callTool({ name: "orbit", arguments: { step: "sheet", clip: orbit, azimuthSteps: 4, elevations: [0], zoomLevels: [1], holdSeconds: .6, leadSeconds: 0 } }) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
       expect(sheet.isError, JSON.stringify(sheet.content)).not.toBe(true);
       const result = JSON.parse(sheet.content[0]!.text!);
       expect(result.anchorSeconds).toBeCloseTo(.6, 1);

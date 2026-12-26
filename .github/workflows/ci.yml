@@ -23,6 +23,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      # Vitest 5 requires Node 22.12+. Exercise the built server on every runtime.
       - run: npm test
+        if: matrix.node != 20
       - run: npm run benchmark
       - run: npm run build
+      - run: node scripts/check-launch.mjs

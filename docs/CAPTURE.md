@@ -1,43 +1,66 @@
-# Capture setup
+# Capture and settings
 
-| Platform | Backend | Scope | Validation |
+| System | Method (`backend`) | Records | Tested |
 | --- | --- | --- | --- |
-| Windows | `gfxcapture` | Selected HWND | Live animated fixture |
-| Windows | `gdigrab` | Selected window title | Existing recorder tests; compatibility fallback |
-| Linux X11 | `x11grab` | Selected X11 window | Argument/parser tests; native capture unverified |
-| macOS | `avfoundation` | Selected display | Device filtering/argument tests; native capture unverified |
-| Wayland | — | Import an existing recording | Native portal capture not implemented |
+| Windows | `gfxcapture` | One window | Live, with a test window |
+| Windows | `gdigrab` | One window | Live, with a test window |
+| Linux with X11 | `x11grab` | One window | Automated tests only, no real capture |
+| macOS | `avfoundation` | One display | Automated tests only, no real capture |
+| Linux with Wayland | none | Nothing; use existing video files | Not supported |
 
-`capture_status` queries the installed FFmpeg's filters/devices. Compiled support alone does not establish that OS permissions or hardware are ready; startup also waits for frames.
+`list_sources` shows which methods your FFmpeg has. A listed method can still fail if the system does not allow capture. ClipQA waits for the first frames before it says that recording has started.
+
+`backend: "auto"` picks the best method. If you ask for one that is missing, you get an error. ClipQA never switches from a window to the whole screen.
 
 ## Windows
 
-Run `npx -y clipqa-mcp --setup-wgc` for optional installation. This downloads a release essentials archive from [Gyan's builds](https://www.gyan.dev/ffmpeg/builds/), a provider linked on the [FFmpeg download page](https://www.ffmpeg.org/download.html). It verifies the published SHA-256 and installs executables and accompanying notices into `~/.clipqa/bin`, without administrator rights or PATH changes.
+`gfxcapture` uses Windows Graphics Capture. The FFmpeg that comes with the package may not have it. This command installs one that does:
 
-Environment overrides `CLIPQA_FFMPEG_PATH` and `CLIPQA_FFPROBE_PATH` take precedence over managed binaries and package dependencies. Restart the MCP client after setup.
-
-Discovery includes visible top-level and secondary windows, with a `minimized` flag. Use HWND to disambiguate titles. WGC uses the HWND directly; the legacy backend resolves HWND to title for older FFmpeg compatibility.
-
-The implementation uses the documented [`gfxcapture` filter](https://www.ffmpeg.org/ffmpeg-filters.html#gfxcapture). It downloads frames from GPU memory for encoder portability and applies stable output FPS. This transfer has a resource cost. Operating systems ultimately control capture indicators.
-
-## Linux X11
-
-Use FFmpeg with `x11grab`. Install `wmctrl` for discovery, or obtain the window ID with `xwininfo`. Example tool arguments:
-
-```json
-{"backend":"x11grab","windowId":"0x03a00007","display":":0.0","fps":15,"maxSeconds":60}
+```sh
+npx -y clipqa-mcp --setup-wgc
 ```
 
-The display defaults to `DISPLAY` when set. Root-window ID zero is rejected to avoid accidental full-desktop capture. X11 captures visible pixels; occlusion and minimization can affect output. Wayland requires a separate portal backend; XWayland alone does not guarantee desktop capture.
+It downloads a build from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/), which the [FFmpeg download page](https://www.ffmpeg.org/download.html) links to. It checks the SHA-256 and installs into `~/.clipqa/bin`. It needs no administrator rights and does not change your PATH. Restart your MCP client after it. Without it ClipQA uses the older `gdigrab`.
+
+If two windows have the same title, use the `hwnd` number from `list_sources` as `window`. Minimized windows cannot be recorded. ClipQA does not restore them for you.
+
+## Linux with X11
+
+Install `wmctrl`, so that ClipQA can list windows. Without it, get an id from `xwininfo`:
+
+```json
+{ "window": "0x03a00007", "fps": 30, "maxSeconds": 60 }
+```
+
+ClipQA uses the display in the `DISPLAY` variable. Your FFmpeg needs `x11grab`. X11 records what is visible, so windows on top can appear in the clip.
 
 ## macOS
 
-Use FFmpeg with `avfoundation`. Grant Screen Recording permission to the application hosting the recorder, then restart if requested by the OS. `list_sources` returns only **Capture screen** entries from the video-device list; cameras and microphones are excluded.
+Give Screen Recording permission to the app that runs your MCP client. Then choose a display from `list_sources`:
 
 ```json
-{"backend":"avfoundation","screenIndex":1,"fps":15,"maxSeconds":60}
+{ "screen": 1, "fps": 30, "maxSeconds": 60 }
 ```
 
-Obtain the actual index from `list_sources`. This records a display, not a single application, so other visible content can appear. Permission prompts and system indicators cannot be promised away. Apple Silicon systems may require native FFmpeg/FFprobe overrides when package binaries are incompatible.
+This records the **whole display**, including other apps. Use `region` to record less. If the FFmpeg from the package does not run on your Mac, install your own and set the two paths below.
 
-Device behavior follows [FFmpeg's device documentation](https://www.ffmpeg.org/ffmpeg-devices.html). Native Linux and macOS capture must still be validated before those backends are treated as production-tested.
+## Settings
+
+Set these as environment variables in your MCP client.
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `CLIPQA_DATA_DIR` | `~/.clipqa/sessions` | Folder for clips, reports and lessons. |
+| `CLIPQA_FFMPEG_PATH` | `~/.clipqa/bin`, then the package | Which FFmpeg to use. |
+| `CLIPQA_FFPROBE_PATH` | `~/.clipqa/bin`, then the package | Which FFprobe to use. |
+| `CLIPQA_THREADS` | a third of your threads, 6 at most | Threads for a scan. ClipQA uses fewer when memory is low. |
+
+The settings for the second opinion are in [Reviews](REVIEWS.md#second-opinion).
+
+## Common problems
+
+- **The server does not start on Windows.** Some clients cannot start `npx` directly. Use `cmd` as the command and `["/c", "npx", "-y", "clipqa-mcp"]` as the arguments.
+- **Your config uses `github:WheresRace/clipqa-mcp`.** Change it to `clipqa-mcp`. Installing from a GitHub link is not supported and can restart in a loop.
+- **Start-up is slow.** Run `npm install -g clipqa-mcp` once, then use `clipqa-mcp` as the command without arguments.
+- **A long scan is cut off.** Your client may have a time limit for tool calls. Raise it (in Codex: `tool_timeout_sec`), or scan a shorter range.
+- **The clip is black.** Some apps block capture. Check that the window was open and not minimized.

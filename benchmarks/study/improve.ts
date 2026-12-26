@@ -30,16 +30,19 @@ if (missing.length) await drawAll(missing, d => {
 if (process.argv.includes("--draw-only")) process.exit(0);
 
 const K = FEATURES.length, rows: Float32Array[] = [], label: number[] = [], weight: number[] = [], check: boolean[] = [], held: Drawn[] = []; let clips = 0;
-for await (const d of readClips()) {
-  if (!wanted.has(d.seed)) continue;
-  clips++;
+// Real footage (benchmarks/study/real.ts draw --set train), with --with-real, counts double: it is what the scanner is for.
+const REAL = 20_000_000, isReal = (d: Drawn) => d.seed >= REAL, files = (await fs.readdir("benchmarks/study/.cache")).filter(f => process.argv.includes("--with-real") && f.startsWith("real-train-")).sort().map(f => `benchmarks/study/.cache/${f}`); let real = 0;
+async function* everything() { yield* readClips(); for (const f of files) yield* readClips(f); }
+for await (const d of everything()) {
+  if (!isReal(d) && !wanted.has(d.seed)) continue;
+  clips++; const times = isReal(d) ? 2 : 1; if (isReal(d)) real++;
   const good = d.labels!.reduce((a, b) => a + b, 0), keep = isHeld(d.seed);
-  d.labels!.forEach((y, i) => { rows.push(d.rows!.slice(i * K, i * K + K)); label.push(y); weight.push(y ? 1 / Math.sqrt(good) : .5); check.push(keep); });
+  d.labels!.forEach((y, i) => { rows.push(d.rows!.slice(i * K, i * K + K)); label.push(y); weight.push(times * (y ? 1 / Math.sqrt(good) : .5)); check.push(keep); });
   if (keep) { delete d.rows; delete d.labels; held.push(d); }
 }
 // The held-back clips on their own: all that dev.ts needs.
 await fs.writeFile(HELD, Buffer.concat(held.flatMap(d => { const body = serialize(d), head = Buffer.alloc(4); head.writeUInt32LE(body.length); return [head, body]; })));
-log(`${clips} training clips, ${held.length} held back`);
+log(`${clips} training clips (${real} from real footage), ${held.length} held back`);
 const N = rows.length;
 log(`${N} candidates, ${label.reduce((a, b) => a + b, 0)} from real oddities`);
 
@@ -79,11 +82,15 @@ for (let round = 1; round <= TREES; round++) {
 
 // ---- Limits: random tweaks, judged on whole clips. Found oddities count for, clean clips with alarms count against.
 let limits: Thresholds = { ...DEFAULTS };
-const measure = (limit: Thresholds, m: Model) => {
+// Drawn and real clips each count for half, however many there are of either.
+const groups = [held.filter(d => !isReal(d)), held.filter(isReal)].filter(g => g.some(d => d.truth) && g.some(d => !d.truth));
+if (!groups.length) throw new Error("Need both untouched and injected validation clips. Increase the training sample.");
+const measureOne = (list: Drawn[], limit: Thresholds, m: Model) => {
   let found = 0, named = 0, total = 0, alarms = 0, clean = 0, extra = 0;
-  for (const d of held) { const o = judge(d, decide(d.evidence, { thresholds: limit, model: m }).issues); if (d.truth) { total++; if (o.found) found++; if (o.named) named++; if (o.extra) extra++; } else { clean++; if (o.extra) alarms++; } }
+  for (const d of list) { const o = judge(d, decide(d.evidence, { thresholds: limit, model: m }).issues); if (d.truth) { total++; if (o.found) found++; if (o.named) named++; if (o.extra) extra++; } else { clean++; if (o.extra) alarms++; } }
   return { found: found / total, named: named / total, alarms: alarms / clean, extra: extra / total, value: found / total + .15 * named / total - 2.5 * alarms / clean - .4 * extra / total };
 };
+const measure = (limit: Thresholds, m: Model) => { const each = groups.map(g => measureOne(g, limit, m)), mean = (k: keyof (typeof each)[number]) => each.reduce((a, e) => a + e[k], 0) / each.length; return { found: mean("found"), named: mean("named"), alarms: mean("alarms"), extra: mean("extra"), value: mean("value"), each }; };
 let best = measure(limits, model), changes = 0; log(`limits before: ${JSON.stringify(best)}`);
 const names = Object.keys(limits) as Array<keyof Thresholds>;
 for (let round = 1; round <= TWEAKS; round++) {
@@ -96,5 +103,5 @@ for (let round = 1; round <= TWEAKS; round++) {
 }
 await fs.writeFile("src/scan/model.json", `${JSON.stringify(model)}\n`);
 await fs.writeFile("src/scan/thresholds.json", `${JSON.stringify(limits, null, 2)}\n`);
-await fs.writeFile("benchmarks/study/improve-log.json", `${JSON.stringify({ rounds: TREES + TWEAKS, kept: used + changes, trees: used, limitChanges: changes, trainingClips: clips, candidates: N, heldBack: best }, null, 2)}\n`);
+await fs.writeFile("benchmarks/study/improve-log.json", `${JSON.stringify({ rounds: TREES + TWEAKS, kept: used + changes, trees: used, limitChanges: changes, trainingClips: clips, realClips: real, candidates: N, heldBack: best }, null, 2)}\n`);
 log(`${TREES + TWEAKS} rounds tried, ${used + changes} kept. Held-back training clips: ${JSON.stringify(best)}`);

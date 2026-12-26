@@ -1,27 +1,40 @@
-# Testing ClipQA
+# Testing
 
-`npm test` runs deterministic tests and real-video integration tests. It does not record the desktop. The live test is skipped unless explicitly enabled.
+Use Node 22.12 or 24 for development. The Node 20 CI job checks the build and runs the MCP launch test because Vitest 5 requires a newer runtime. For how well it finds glitches, see [the study](STUDY.md).
 
-## Windows live capture
+```sh
+npm ci
+npm run check
+npm test
+npm run benchmark
+npm run build
+node scripts/check-launch.mjs
+```
 
-Install WGC-capable FFmpeg, then run:
+| Command | What it does |
+| --- | --- |
+| `node scripts/check-launch.mjs` | Starts the built server through its printed JSON settings and scans an encoded one-frame flash over MCP. |
+| `npm run check` | Checks the TypeScript types. |
+| `npm test` | Runs the automated tests, some with real video files. It does not record your screen. |
+| `npm run benchmark` | Checks which frames are picked for viewing, on made-up timelines. It does not test glitch detection. |
+| `npm run leak-check` | Repeats the heavy tools and fails if memory keeps growing or something keeps running. |
+| `npm run study` | Runs the [study](STUDY.md). This takes long. |
+| `npm run improve` | Trains the decision trees again. This takes long. |
+| `npm run build:kernel` | Builds the pixel reader after a change in `kernel/kernel.ts`. |
+
+The GitHub workflow runs the software tests on Windows, Linux and macOS. It does not test screen capture on them.
+
+## Live capture on Windows
+
+This test is off by default. Install the better capture method first (see [Capture](CAPTURE.md#windows)), then run in PowerShell:
 
 ```powershell
 $env:CLIPQA_LIVE_CAPTURE_TEST = '1'
 npx vitest run tests/capture.live.test.ts
 ```
 
-The test creates a dedicated animated WinForms window without activation and places it behind other windows. It exports a live preview while recording continues, saves the last five seconds, verifies event rebasing, closes the fixture and removes temporary artifacts. It does not record existing applications.
+It opens its own small animated window behind your other windows, records it, checks the saved clip and closes it. It does not record your apps. Set `CLIPQA_TEST_OUTPUT_DIR` to keep the preview video and picture.
 
-Set `CLIPQA_TEST_OUTPUT_DIR` to retain `live-preview.mp4` and `live-preview.jpg` for manual viewing. Only fixture media is exported there.
+## Not tested yet
 
-## What the tests establish
-
-- A small, short visual change is indexed when scene-cut detection returns no candidates.
-- Identical clips produce zero flagged comparison samples; a known altered frame is flagged; masking its region suppresses it.
-- Rolling disk segments are pruned and saved output has the requested duration.
-- A real MCP client imports, annotates, inspects, retrieves frames, compares, returns progress images/video links and deletes artifacts.
-- Concurrent event updates are preserved; recovery does not interrupt sessions owned by live processes.
-- Platform selection tests are not substitutes for native OS capture testing.
-
-The original timestamp benchmark is synthetic and uses unequal image budgets. It measures evidence coverage only. Use the evaluation protocol for blind model diagnosis tests, including equal-budget baselines.
+Screen capture on real Linux and macOS computers. If you can try it, please [open an issue](https://github.com/WheresRace/clipqa-mcp/issues) with the result.

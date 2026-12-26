@@ -327,7 +327,7 @@ export class Roundtable {
       key, state: ok ? "done" : "failed", startedAt, finishedAt: new Date().toISOString(),
       reviewers: results.map(r => ({ name: r.name, ok: r.ok, seconds: r.seconds, ...(r.tokens ? { tokens: r.tokens } : {}), ...(r.error ? { error: r.error } : {}) })),
       ...merged,
-      note: ok ? "Small models can be wrong. Verify each challenge yourself (zoom_frame, inspect_between) and record_finding again only if it holds." : "Every reviewer failed; the main review stands unaudited.",
+      note: ok ? "Small models can be wrong. Verify each challenge yourself (view_clip) and record_findings again only if it holds." : "Every reviewer failed; the main review stands unaudited.",
     };
     await save(record);
     return record;

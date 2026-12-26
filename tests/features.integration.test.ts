@@ -58,7 +58,7 @@ describe("real video feature integration", () => {
   it("fails clearly on a nonexistent frame instead of returning a stale image", async () => {
     await expect(media.extractFrame(clean, 20, path.join(dir, "missing.jpg"))).rejects.toThrow("No frame");
   });
-  it("runs import, event annotation, inspection, frame retrieval and comparison through MCP", async () => {
+  it("opens files, marks, views, compares, reviews and deletes through MCP", async () => {
     const server = await createServer({ ...config, dataDir: path.join(dir, "mcp") });
     const client = new Client({ name: "feature-test", version: "1" });
     const [a, b] = InMemoryTransport.createLinkedPair();
@@ -69,34 +69,38 @@ describe("real video feature integration", () => {
       return result as { content: Array<{ type: string; text?: string; data?: string }> };
     };
     try {
-      const first = JSON.parse((await call("import_clip", { filePath: clean })).content[0]!.text!);
-      const second = JSON.parse((await call("import_clip", { filePath: defect })).content[0]!.text!);
-      await call("mark_event", { sessionId: second.id, label: "assertion", timestampSeconds: .9 });
-      const overview = await call("inspect_clip", { sessionId: second.id, samples: 4, indexFps: 30 });
+      const id = async (file: string) => JSON.parse((await call("view_clip", { clip: file, count: 4 })).content[0]!.text!).clip as string;
+      const first = await id(clean), second = await id(defect);
+      expect(await id(defect)).toBe(second); // the same file is not copied twice
+      await call("mark_event", { clip: second, label: "assertion", atSeconds: .9 });
+      const overview = await call("view_clip", { clip: second, count: 4 });
       expect(overview.content.some(c => c.type === "image")).toBe(true);
-      expect(JSON.parse(overview.content[0]!.text!).timestamps).toHaveLength(4);
-      expect((await call("get_frames", { sessionId: second.id, timestamps: [.9] })).content.some(c => c.type === "image")).toBe(true);
-      const comparison = await call("compare_clips", { beforeSessionId: first.id, afterSessionId: second.id, seconds: 1.8, samples: 6, sampling: "even" });
-      expect(JSON.parse(comparison.content[0]!.text!).changedSamples).toBe(1);
-      const focused = JSON.parse((await call("compare_clips", { beforeSessionId: first.id, afterSessionId: second.id, seconds: 1.8, samples: 6 })).content[0]!.text!);
-      expect(focused.changedSamples).toBeGreaterThanOrEqual(1);
-      expect(focused.rows.some((r: { afterSeconds: number; changed: boolean }) => r.changed && r.afterSeconds >= .8 && r.afterSeconds <= 1)).toBe(true);
-      const grid = await call("zoom_frame", { sessionId: second.id, timestamp: .9, showGrid: true });
-      expect(grid.content.some(c => c.type === "image")).toBe(true);
-      const zoom = JSON.parse((await call("zoom_frame", { sessionId: second.id, timestamp: .9, cell: "A1", gridColumns: 6, gridRows: 4, outputWidth: 640 })).content[0]!.text!);
-      expect(zoom.outputWidth).toBe(640); expect(zoom.magnification).toBeGreaterThan(5);
-      const review = await call("qa_review", { sessionId: second.id, request: "white square flashes", samples: 4 });
+      expect(JSON.parse(overview.content[0]!.text!).times).toHaveLength(4);
+      expect((await call("view_clip", { clip: second, mode: "frames", times: [.9] })).content.some(c => c.type === "image")).toBe(true);
+      const comparison = JSON.parse((await call("compare_clips", { before: first, after: second, seconds: 1.8, samples: 6, evenly: true })).content[0]!.text!);
+      expect(comparison.changedSamples).toBe(1); expect(comparison.issues.fixed).toEqual([]);
+      const focused = JSON.parse((await call("compare_clips", { before: first, after: second, seconds: 1.8, samples: 6, scan: false })).content[0]!.text!);
+      expect(focused.rows.some((r: { afterSeconds: number }) => r.afterSeconds >= .8 && r.afterSeconds <= 1)).toBe(true);
+      expect((await call("view_clip", { clip: second, mode: "zoom", times: [.9] })).content.some(c => c.type === "image")).toBe(true);
+      expect(JSON.parse((await call("view_clip", { clip: second, mode: "zoom", times: [.9], cell: "A1", maxWidth: 640 })).content[0]!.text!).magnification).toBeGreaterThan(5);
+      for (const mode of ["strip", "onion", "changes"]) expect((await call("view_clip", { clip: second, mode, startSeconds: .5, endSeconds: 1.5 })).content.some(c => c.type === "image"), mode).toBe(true);
+      const review = await call("qa_review", { clip: second, request: "white square flashes", count: 4 });
       expect(review.content[0]!.text).toContain("mesh.twisting");
-      await call("record_finding", { sessionId: second.id, checkpoint: "pose.request", status: "fail", severity: "blocker", note: "square appears in the wrong corner", timestampSeconds: .9, region: { x: 0, y: 0, width: .25, height: .25 } });
-      const report = JSON.parse((await call("qa_report", { sessionId: second.id })).content[0]!.text!);
+      await call("record_findings", { clip: second, findings: [{ checkpoint: "pose.request", grade: 0, severity: "blocker", note: "square appears in the wrong corner", atSeconds: .9, region: { x: 0, y: 0, width: .25, height: .25 } }, { checkpoint: "pose.contact", grade: 3, note: "nothing touches" }] });
+      const report = JSON.parse((await call("qa_report", { clip: second })).content[0]!.text!);
       expect(report.verdict).toBe("FAIL"); expect(await fs.readFile(report.reportPath, "utf8")).toContain("data:image/jpeg;base64");
-      const invalid = await client.callTool({ name: "mark_event", arguments: { sessionId: second.id, label: "invalid", timestampSeconds: 100 } });
-      expect(invalid.isError).toBe(true);
-      expect((await call("recording_progress", { sessionId: second.id, includeVideo: true })).content.map(c => c.type)).toEqual(["text", "image", "resource_link"]);
-      expect((await call("get_clip", { sessionId: second.id })).content.some(c => c.type === "resource_link")).toBe(true);
-      expect(JSON.parse((await call("cleanup_sessions", {})).content[0]!.text!).dryRun).toBe(true);
-      await call("delete_session", { sessionId: first.id });
-      await expect(fs.stat(first.videoPath)).rejects.toThrow();
+      for (const [name, args, message] of [
+        ["mark_event", { clip: second, label: "late", atSeconds: 100 }, "inside the clip"], ["record_findings", { clip: second, findings: [{ checkpoint: "nope", grade: 3, note: "abc" }] }, "nothing was recorded"],
+        ["view_clip", { clip: "no-such-clip" }, "No clip"], ["stop_recording", {}, "Nothing is being recorded"], ["delete_clips", { clips: ["x"], confirm: true }, "Nothing was deleted"],
+      ] as const) {
+        const bad = await client.callTool({ name, arguments: args }) as { isError?: boolean; content: Array<{ text: string }> };
+        expect(bad.isError, name).toBe(true); expect(bad.content[0]!.text).toContain(message);
+      }
+      const video = JSON.parse((await call("list_clips", {})).content[0]!.text!).find((c: { clip: string }) => c.clip === first).video;
+      expect(JSON.parse((await call("delete_clips", { clips: [first] })).content[0]!.text!).wouldDelete).toHaveLength(1);
+      await fs.stat(video);
+      await call("delete_clips", { clips: [first], confirm: true });
+      await expect(fs.stat(video)).rejects.toThrow();
     } finally { await client.close(); await server.close(); }
-  }, 30000);
+  }, 90000);
 });

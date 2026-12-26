@@ -135,22 +135,23 @@ describe("roundtable through MCP", () => {
       return JSON.parse(texts.find(t => t.trimStart().startsWith("{"))!);
     };
     try {
-      const imported = await call("import_clip", { filePath: clip });
-      const id = imported.id ?? imported.sessionId;
-      await call("qa_review", { sessionId: id, profile: "general", request: "test pattern plays", samples: 4 });
-      const partial = await call("qa_report", { sessionId: id });
-      expect(partial.verdict).toBe("INCOMPLETE"); expect(partial.roundtable.note).toContain("once every checkpoint");
+      const { clip: id } = await call("qa_review", { clip, profile: "general", request: "test pattern plays", count: 4 });
+      // A failing review is still unfinished until the other checkpoints are graded.
+      await call("record_findings", { clip: id, findings: [{ checkpoint: "intent.request", grade: 0, severity: "blocker", note: "incorrect pattern" }] });
+      const partial = await call("qa_report", { clip: id });
+      expect(partial.verdict).toBe("FAIL"); expect(partial.unchecked).toContain("general.consistency");
+      expect(partial.secondOpinion.note).toContain("once every checkpoint");
       expect(fake.calls).toBe(0);
       const s = JSON.parse(await fs.readFile(path.join(dir, "sessions", id, "session.json"), "utf8")) as RecordingSession;
       const graded = new Set((s.findings ?? []).map(f => f.checkpoint));
-      for (const c of sessionCheckpoints(s)) if (!graded.has(c.id)) await call("record_finding", { sessionId: id, checkpoint: c.id, grade: 3, note: "looked at it" });
-      const report = await call("qa_report", { sessionId: id, waitSeconds: 10 });
-      expect(report.roundtable.state).toBe("done");
-      expect(report.roundtable.challenges[0]).toMatchObject({ checkpoint: "general.glitches", kind: "missed" });
-      expect(report.roundtable.reviewers[0].tokens).toBe(3220);
+      for (const c of sessionCheckpoints(s)) if (!graded.has(c.id)) await call("record_findings", { clip: id, findings: [{ checkpoint: c.id, grade: 3, note: "looked at it" }] });
+      const report = await call("qa_report", { clip: id, waitSeconds: 10 });
+      expect(report.secondOpinion.state).toBe("done");
+      expect(report.secondOpinion.challenges[0]).toMatchObject({ checkpoint: "general.glitches", kind: "missed" });
+      expect(report.secondOpinion.reviewers[0].tokens).toBe(3220);
       expect(await fs.readFile(report.reportPath, "utf8")).toContain("Roundtable audit");
-      const again = await call("roundtable_review", { sessionId: id });
-      expect(again.roundtable.state).toBe("done"); expect(fake.calls).toBe(1);
+      const again = await call("qa_report", { clip: id });
+      expect(again.secondOpinion.state).toBe("done"); expect(fake.calls).toBe(1);
     } finally { await client.close(); await server.close(); }
   }, 60000);
 });

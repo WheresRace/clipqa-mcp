@@ -40,6 +40,16 @@ export function gridOverlay(width: number, height: number, columns: number, rows
 
 export const escapeXml = (text: string) => text.replace(/[<>&"']/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "\"": "&quot;", "'": "&apos;" })[c]!);
 
+export interface VideoInfo {
+  duration: number; fps: number; width: number; height: number; lastFrame: number;
+  /** The rate to sample at so that no frame is doubled or skipped. */
+  exactFps: number;
+  /** False when frames are unevenly spaced (variable frame rate). */
+  steady: boolean;
+  /** Changes when the file changes. */
+  version: string;
+}
+
 export class MediaProcessor {
   constructor(
     private readonly ffmpegPath: string,
@@ -47,34 +57,39 @@ export class MediaProcessor {
     private readonly runner: CommandRunner,
   ) {}
 
-  async frameRate(videoPath: string): Promise<number> {
-    const result = await this.runner.run(this.ffprobePath, ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate", "-of", "default=noprint_wrappers=1:nokey=1", videoPath]);
-    const [n, d] = result.stdout.trim().split("/").map(Number);
-    const rate = n! / (d ?? 1);
-    return Number.isFinite(rate) && rate > 0 ? rate : 30;
+  private readonly probes = new Map<string, Promise<VideoInfo>>();
+
+  /** Everything ffprobe knows that ClipQA needs, read once per version of the file. */
+  async probe(videoPath: string): Promise<VideoInfo> {
+    const stat = await fs.stat(videoPath), version = `${stat.mtimeMs}-${stat.size}`, key = `${videoPath}|${version}`;
+    let info = this.probes.get(key);
+    if (!info) {
+      info = this.readInfo(videoPath, version);
+      this.probes.set(key, info);
+      info.catch(() => this.probes.delete(key));
+      if (this.probes.size > 64) this.probes.delete(this.probes.keys().next().value!);
+    }
+    return info;
   }
 
-  async duration(videoPath: string): Promise<number> {
-    const result = await this.runner.run(this.ffprobePath, [
-      "-v",
-      "error",
-      "-protocol_whitelist", "file,pipe",
-      "-show_entries",
-      "format=duration",
-      "-of",
-      "default=noprint_wrappers=1:nokey=1",
-      videoPath,
-    ]);
+  private async readInfo(videoPath: string, version: string): Promise<VideoInfo> {
+    const result = await this.runner.run(this.ffprobePath, ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-show_entries", "stream=width,height,avg_frame_rate,r_frame_rate:stream_side_data=rotation:format=duration", "-of", "json", videoPath]);
     if (result.code !== 0) throw new Error(`Unable to inspect clip: ${conciseError(result.stderr)}`);
-    const duration = Number(result.stdout.trim());
+    const data = JSON.parse(result.stdout) as { streams?: Array<{ width?: number; height?: number; avg_frame_rate?: string; r_frame_rate?: string; side_data_list?: Array<{ rotation?: number }> }>; format?: { duration?: string } };
+    const stream = data.streams?.[0], duration = Number(data.format?.duration);
+    if (!stream?.width || !stream.height) throw new Error("This file has no video.");
     if (!Number.isFinite(duration)) throw new Error("FFprobe returned an invalid duration.");
-    return duration;
+    const rate = (text = "") => { const [n, d] = text.split("/").map(Number), value = n! / (d ?? 1); return Number.isFinite(value) && value > 0 ? value : undefined; };
+    const average = rate(stream.avg_frame_rate), nominal = rate(stream.r_frame_rate), fps = average ?? nominal ?? 30;
+    const turned = Math.abs(stream.side_data_list?.find(s => s.rotation)?.rotation ?? 0) % 180 === 90;
+    // A steady clip's average differs from its nominal rate only by rounding at the ends.
+    const steady = nominal !== undefined && Math.abs(nominal - fps) / fps < .02;
+    return { duration, fps, exactFps: steady ? nominal : fps, steady, width: turned ? stream.height : stream.width, height: turned ? stream.width : stream.height, lastFrame: Math.max(0, Math.floor((duration - 1 / fps) * 1000) / 1000), version };
   }
 
-  async lastFrameTime(videoPath: string): Promise<number> {
-    const duration = await this.duration(videoPath);
-    return Math.max(0, Math.floor((duration - 1 / await this.frameRate(videoPath)) * 1000) / 1000);
-  }
+  async frameRate(videoPath: string): Promise<number> { return (await this.probe(videoPath)).fps; }
+  async duration(videoPath: string): Promise<number> { return (await this.probe(videoPath)).duration; }
+  async lastFrameTime(videoPath: string): Promise<number> { return (await this.probe(videoPath)).lastFrame; }
 
   async extractFrame(videoPath: string, timestamp: number, outputPath: string, maxWidth = 1280, crop?: Region): Promise<void> {
     await this.extractFrames(videoPath, [{ timestamp, outputPath }], maxWidth, crop);
@@ -88,7 +103,8 @@ export class MediaProcessor {
       for (const [index, frame] of batch.entries()) {
         await fs.mkdir(path.dirname(frame.outputPath), { recursive: true });
         await fs.unlink(frame.outputPath).catch(error => { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; });
-        inputs.push("-ss", frame.timestamp.toFixed(3), "-protocol_whitelist", "file,pipe", "-i", videoPath);
+        // Times are rounded to 1 ms. Asking 2 ms early keeps 0.667 from skipping the frame at 0.6667.
+        inputs.push("-ss", Math.max(0, frame.timestamp - .002).toFixed(3), "-protocol_whitelist", "file,pipe", "-i", videoPath);
         outputs.push("-map", `${index}:v:0`, "-frames:v", "1", "-vf", `${cropFilter(crop)}scale='min(${maxWidth},iw)':-2`, ...(/\.jpe?g$/i.test(frame.outputPath) ? ["-pix_fmt", "yuvj420p"] : []), "-q:v", "2", frame.outputPath);
       }
       const result = await this.runner.run(this.ffmpegPath, ["-hide_banner", "-loglevel", "error", "-y", ...inputs, ...outputs]);

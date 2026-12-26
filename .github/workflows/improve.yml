@@ -1,4 +1,4 @@
-# Trains the scanner's judge: draws training clips on 16 machines, then runs the 1000-round improvement loop.
+# Trains the scanner's judge: draws training clips on many machines, then runs the 1000-round improvement loop.
 # Start it from the Actions tab, or by pushing to a branch named improve/<anything>.
 name: Improve
 on:
@@ -7,14 +7,15 @@ on:
     branches: ["improve/**"]
 permissions:
   contents: read
+  actions: read
+env:
+  CLIPQA_STUDY_THREADS: 4
 jobs:
   draw:
     runs-on: ubuntu-latest
     strategy:
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
-    env:
-      CLIPQA_STUDY_THREADS: 4
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,7 +28,7 @@ jobs:
   improve:
     needs: draw
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

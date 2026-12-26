@@ -2,6 +2,68 @@
 
 All notable changes will be documented here.
 
+## 0.5.0 - 2026-12-25
+
+ClipQA now finds glitches itself, and has 16 tools instead of 27. **Old tool names no longer work.** See the table below.
+
+### New
+
+- Run `clipqa-mcp --print-config` to generate client JSON with absolute paths, including Windows paths that survive JSON parsing.
+
+- `scan_clip` reads every pixel of every frame and lists what should not look like that. Each issue has a time, a place, usual causes and what to check. The worst ones have a before / wrong / after picture.
+- `stop_recording` scans the clip by default.
+- `judge_issue` teaches ClipQA what is intended and what it missed. Lessons are stored on your computer, per app.
+- `search_oddities` searches a database of 32 kinds of glitch in 9,956 forms. The forms are combinations of kind, look, size, length, strength and scene. They are not separate detectors.
+- `compare_clips` lists which issues are fixed, still there or new.
+- A [study](docs/STUDY.md) that anyone can repeat with `npm run study`.
+
+### Changed
+
+- Tools that take `clip` accept a clip id or the full path of a video file. Without it they use the newest clip.
+- `start_recording` records at 60 FPS by default. It was 30.
+- `mark_event` uses the kind `action` by default. It was `note`.
+- `record_findings` takes up to 40 grades in one call.
+- `qa_report` includes the second opinion of small models.
+- `compare_clips` saves a side-by-side video only when you set `video` to true.
+
+### Old tools and new tools
+
+| 0.4 | 0.5 |
+| --- | --- |
+| `capture_status`, `list_sources`, `list_windows` | `list_sources` |
+| `start_recording` | `start_recording` with new parameters, see below |
+| `recording_progress` | `check_recording`; add `videoSeconds` for a video |
+| `wait_until_stable` | `check_recording` with `waitForStillSeconds` |
+| `mark_event` | `mark_event`; `timestampSeconds` is now `atSeconds` |
+| `attach_log` | `mark_event` with `followLog` |
+| `stop_recording` | `stop_recording`; set `scan` to false to only save |
+| `recover_session` | Not needed. Use the interrupted clip in any tool that takes `clip` |
+| `import_clip` | Not needed. Give the full path of the file as `clip` |
+| `get_clip`, `list_sessions` | `list_clips` |
+| `inspect_clip` | `scan_clip` to find problems, `view_clip` to look |
+| `get_frames` | `view_clip` with `mode: "frames"` and `times` |
+| `zoom_frame` | `view_clip` with `mode: "zoom"` |
+| `inspect_between` | `view_clip` with `mode: "strip"`, `"onion"` or `"changes"` |
+| `analyze_motion` | `scan_clip` with `motion: true` |
+| `compare_clips` | `compare_clips`; the clips are now `before` and `after`, and `ignoreRegions` is `ignore` |
+| `orbit_plan` | `orbit` with `step: "plan"` |
+| `orbit_sheet` | `orbit` with `step: "sheet"` |
+| `qa_review` | `qa_review` |
+| `record_finding` | `record_findings` |
+| `qa_report`, `roundtable_review` | `qa_report` |
+| `delete_session`, `cleanup_sessions` | `delete_clips`; add `confirm: true` to really delete |
+
+New parameters of `start_recording`:
+
+| 0.4 | 0.5 |
+| --- | --- |
+| `windowTitle`, `windowTitleContains`, `hwnd`, `windowId` | `window` |
+| `screenIndex` | `screen` |
+| `bufferSeconds` | `keepLastSeconds` |
+| `crop` | `region` |
+| `drawMouse` | `mouse` |
+| `display` | Removed. Set the `DISPLAY` variable |
+
 ## 0.4.0 - 2026-11-05
 
 - See between frames: `inspect_between` shows every frame of a range with repeated frames and jumps flagged (`strip`), moving parts layered earliest to latest (`onion`), or a map of everything that changed in any frame (`changes`).

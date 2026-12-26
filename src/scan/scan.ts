@@ -76,9 +76,13 @@ const share = (a: Region, b: Region) => {
 };
 const joined = (a: Region, b: Region): Region => { const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y }; };
 
+/** Issues are reported in whole-frame coordinates, also when only part of the picture was scanned. */
+const inFrame = (r: Region, crop?: Region): Region => crop ? { x: crop.x + r.x * crop.width, y: crop.y + r.y * crop.height, width: r.width * crop.width, height: r.height * crop.height } : r;
+
 export async function scan(input: ScanInput, options: { version: string; memory?: Memory; app?: string } = { version: "" }): Promise<ScanResult> {
   const began = performance.now(), parts = await pieces(input, options.version), { fps, start } = input;
-  const taught = options.memory && options.app !== undefined ? options.memory.sensitivity(options.app) : undefined;
+  const learned = options.memory && options.app !== undefined ? options.memory.sensitivity(options.app) : undefined;
+  const taught = learned && ((region: Region, count: number, strength: number) => learned(inFrame(region, input.crop), count, strength));
   let found: Issue[] = [], passes = 0; const foundPerPass: number[] = [];
   // Look back: every problem found anywhere in the clip becomes a hint for a closer second look everywhere else.
   for (let hints: Hint[] = []; passes < 12;) {
@@ -98,6 +102,7 @@ export async function scan(input: ScanInput, options: { version: string; memory?
     if (!same) { merged.push({ ...i }); continue; }
     same.off = Math.max(same.off, i.off); same.region = joined(same.region, i.region); same.occurrences = Math.max(same.occurrences, i.occurrences); same.confidence = Math.max(same.confidence, i.confidence); same.measured = { ...same.measured, frames: same.off - same.on };
   }
+  for (const i of merged) i.region = inFrame(i.region, input.crop);
   const visible = options.memory && options.app !== undefined ? merged.filter(i => !options.memory!.ignores(options.app!, i, fps)) : merged;
   const frames = Math.max(...parts.map(p => p.first + p.evidence.frames)), rank = { blocker: 0, major: 1, minor: 2 };
   const issues = visible.sort((a, b) => rank[a.severity] - rank[b.severity] || b.confidence - a.confidence).map(({ on, off, ...i }, k): FoundIssue => ({ id: k + 1, frame: on, startSeconds: Number((start + on / fps).toFixed(3)), endSeconds: Number((start + off / fps).toFixed(3)), ...i }));

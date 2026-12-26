@@ -43,23 +43,23 @@ const call = async (name: string, args: Record<string, unknown>) => {
   if (r.isError) throw new Error(`${name}: ${texts[0]}`);
   return JSON.parse(texts.find(t => t.trimStart().startsWith("{")) ?? "{}");
 };
-const before = (await call("import_clip", { filePath: clipA })).id, after = (await call("import_clip", { filePath: clipB })).id;
+const before = (await call("view_clip", { clip: clipA })).clip, after = (await call("view_clip", { clip: clipB })).clip;
 
 const samples: number[] = [];
 const started = Date.now();
 for (let round = 0; round < ROUNDS; round++) {
   // Vary ranges so per-video caches do not hide the real work.
   const s = (round % 10) * .1;
-  await call("inspect_between", { sessionId: after, startSeconds: s, endSeconds: s + 2, mode: "strip" });
-  await call("inspect_between", { sessionId: after, startSeconds: s, endSeconds: s + 1, mode: "onion" });
-  await call("inspect_between", { sessionId: after, startSeconds: s, endSeconds: s + 4, mode: "changes" });
-  await call("analyze_motion", { sessionId: after, startSeconds: s, endSeconds: 5 });
-  await call("compare_clips", { beforeSessionId: before, afterSessionId: after, samples: 4, align: "none", seconds: 3 + (round % 3), sideBySideVideo: round % 5 === 0 });
+  await call("view_clip", { clip: after, startSeconds: s, endSeconds: s + 2, mode: "strip" });
+  await call("view_clip", { clip: after, startSeconds: s, endSeconds: s + 1, mode: "onion" });
+  await call("view_clip", { clip: after, startSeconds: s, endSeconds: s + 4, mode: "changes" });
+  await call("scan_clip", { clip: after, startSeconds: s, endSeconds: 5, motion: round % 3 === 0 });
+  await call("compare_clips", { before, after, samples: 4, align: "none", seconds: 3 + (round % 3), video: round % 5 === 0 });
   if (round % 5 === 0) {
-    await call("qa_review", { sessionId: after, profile: "general", samples: 4 });
+    await call("qa_review", { clip: after, profile: "general", count: 4 });
     const session = JSON.parse(await fs.readFile(path.join(dir, "sessions", after, "session.json"), "utf8"));
-    for (const c of sessionCheckpoints(session)) await call("record_finding", { sessionId: after, checkpoint: c.id, grade: 3, note: `round ${round}` });
-    await call("qa_report", { sessionId: after, waitSeconds: 20 });
+    await call("record_findings", { clip: after, findings: sessionCheckpoints(session).map(c => ({ checkpoint: c.id, grade: 3, note: `round ${round}` })) });
+    await call("qa_report", { clip: after, waitSeconds: 20 });
   }
   gc(); gc();
   const heap = process.memoryUsage().heapUsed / 1024 / 1024;
