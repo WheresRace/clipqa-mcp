@@ -8,8 +8,10 @@ import { serialize } from "node:v8";
 import { DEFAULTS, decide, type Thresholds } from "../../src/scan/decide.js";
 import { FEATURES, type Model, type Tree } from "../../src/scan/model.js";
 import { drawAll, judge, plan } from "./pool.js";
+import { fitFamilies, type Example } from "./families.js";
+import { signatures } from "../../src/scan/catalog.js";
 import { random } from "./scenes.js";
-import { isHeld, type Drawn } from "./worker.js";
+import { trainingRows, isHeld, type Drawn } from "./worker.js";
 import { CACHE, HELD, readClips } from "./cache.js";
 
 const flag = (name: string, value: number) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? Number(process.argv[i + 1]) : value; };
@@ -32,12 +34,35 @@ if (process.argv.includes("--draw-only")) process.exit(0);
 const K = FEATURES.length, rows: Float32Array[] = [], label: number[] = [], weight: number[] = [], check: boolean[] = [], held: Drawn[] = []; let clips = 0;
 // Real footage (benchmarks/study/real.ts draw --set train), with --with-real, counts double: it is what the scanner is for.
 const REAL = 20_000_000, isReal = (d: Drawn) => d.seed >= REAL, files = (await fs.readdir("benchmarks/study/.cache")).filter(f => process.argv.includes("--with-real") && f.startsWith("real-train-")).sort().map(f => `benchmarks/study/.cache/${f}`); let real = 0;
-async function* everything() { yield* readClips(); for (const f of files) yield* readClips(f); }
+// Retire the original test set into development only when explicitly requested.
+const pilot = process.argv.includes("--retire-pilot");
+if (pilot && files.length) throw new Error("Use separate footage for the audit.");
+async function* everything() {
+  yield* readClips();
+  for (const f of files) yield* readClips(f);
+  if (pilot) {
+    for await (const d of readClips("benchmarks/study/.cache/real-test-0.bin")) {
+      yield { ...d, ...trainingRows(d.evidence, d.truth) };
+    }
+  }
+}
+const examples: Example[] = [];
 for await (const d of everything()) {
   if (!isReal(d) && !wanted.has(d.seed)) continue;
   clips++; const times = isReal(d) ? 2 : 1; if (isReal(d)) real++;
-  const good = d.labels!.reduce((a, b) => a + b, 0), keep = isHeld(d.seed);
+  const good = d.labels!.reduce((a, b) => a + b, 0), keep = pilot && isReal(d) ? Math.floor(d.seed / 1000000) % 5 === 0 : isHeld(d.seed);
   d.labels!.forEach((y, i) => { rows.push(d.rows!.slice(i * K, i * K + K)); label.push(y); weight.push(times * (y ? 1 / Math.sqrt(good) : .5)); check.push(keep); });
+  if (!keep && good) {
+    const sig = signatures()[d.signature]!;
+    if (sig.extent !== "full" && !["flicker", "zfight", "stuck-area", "tear", "stuck-pixel", "missing-texture", "line", "bars"].includes(sig.family)) {
+      let best = -Infinity, selected = 0;
+      d.labels!.forEach((y, i) => {
+        const mass = d.rows![i * K + 2]! / 2 + d.rows![i * K + 4]!;
+        if (y && mass > best) { best = mass; selected = i; }
+      });
+      examples.push({ family: sig.family, x: d.rows!.slice(selected * K, (selected + 1) * K) });
+    }
+  }
   if (keep) { delete d.rows; delete d.labels; held.push(d); }
 }
 // The held-back clips on their own: all that dev.ts needs.
@@ -71,7 +96,7 @@ function grow(): Tree {
   };
   build(sample, 0); return tree;
 }
-const model: Model = { bias, cut: .5, trees: [] };
+const model: Model = { bias, cut: .5, trees: [], ...(examples.length >= 100 ? { families: fitFamilies(examples) } : {}) };
 let low = loss(), used = 0; log(`loss before any round: ${low.toFixed(4)}`);
 for (let round = 1; round <= TREES; round++) {
   const tree = grow(), add = (sign: number) => { for (let i = 0; i < N; i++) { let at = 0; const x = rows[i]!; while (tree[at]![0]! >= 0) at = x[tree[at]![0]!]! <= tree[at]![1]! ? tree[at]![2]! : tree[at]![3]!; F[i]! += sign * tree[at]![1]!; } };
@@ -83,12 +108,14 @@ for (let round = 1; round <= TREES; round++) {
 // ---- Limits: random tweaks, judged on whole clips. Found oddities count for, clean clips with alarms count against.
 let limits: Thresholds = { ...DEFAULTS };
 // Drawn and real clips each count for half, however many there are of either.
+if (pilot && !real) throw new Error("Retired pilot evidence is missing");
 const groups = [held.filter(d => !isReal(d)), held.filter(isReal)].filter(g => g.some(d => d.truth) && g.some(d => !d.truth));
 if (!groups.length) throw new Error("Need both untouched and injected validation clips. Increase the training sample.");
+const scores = new WeakMap();
 const measureOne = (list: Drawn[], limit: Thresholds, m: Model) => {
   let found = 0, named = 0, total = 0, alarms = 0, clean = 0, extra = 0;
-  for (const d of list) { const o = judge(d, decide(d.evidence, { thresholds: limit, model: m }).issues); if (d.truth) { total++; if (o.found) found++; if (o.named) named++; if (o.extra) extra++; } else { clean++; if (o.extra) alarms++; } }
-  return { found: found / total, named: named / total, alarms: alarms / clean, extra: extra / total, value: found / total + .15 * named / total - 2.5 * alarms / clean - .4 * extra / total };
+  for (const d of list) { const o = judge(d, decide(d.evidence, { thresholds: limit, model: m, scores }).issues); if (d.truth) { total++; if (o.found) found++; if (o.named) named++; if (o.extra) extra++; } else { clean++; if (o.extra) alarms++; } }
+  return { found: found / total, named: named / total, alarms: alarms / clean, extra: extra / total, value: found / total + .5 * named / total - 1.3 * alarms / clean - .3 * extra / total };
 };
 const measure = (limit: Thresholds, m: Model) => { const each = groups.map(g => measureOne(g, limit, m)), mean = (k: keyof (typeof each)[number]) => each.reduce((a, e) => a + e[k], 0) / each.length; return { found: mean("found"), named: mean("named"), alarms: mean("alarms"), extra: mean("extra"), value: mean("value"), each }; };
 let best = measure(limits, model), changes = 0; log(`limits before: ${JSON.stringify(best)}`);
@@ -97,11 +124,12 @@ for (let round = 1; round <= TWEAKS; round++) {
   const next = { ...limits }, m = { ...model };
   if (round % 6 === 0) m.cut = Math.max(.1, Math.min(.98, model.cut + (r() - .5) * .3));
   else { const k = names[Math.floor(r() * names.length)]!; next[k] = Number((next[k] * Math.exp((r() - .5) * .9)).toPrecision(3)); }
+  m.cut = Math.round(m.cut * 1000) / 1000;
   const now = measure(next, m);
   if (now.value > best.value) { best = now; limits = next; model.cut = Math.round(m.cut * 1000) / 1000; changes++; }
   if (round % 50 === 0) log(`round ${TREES + round}: ${changes} limit changes kept, found ${(best.found * 100).toFixed(1)}%, clean clips alarmed ${(best.alarms * 100).toFixed(1)}%`);
 }
 await fs.writeFile("src/scan/model.json", `${JSON.stringify(model)}\n`);
 await fs.writeFile("src/scan/thresholds.json", `${JSON.stringify(limits, null, 2)}\n`);
-await fs.writeFile("benchmarks/study/improve-log.json", `${JSON.stringify({ rounds: TREES + TWEAKS, kept: used + changes, trees: used, limitChanges: changes, trainingClips: clips, realClips: real, candidates: N, heldBack: best }, null, 2)}\n`);
+await fs.writeFile("benchmarks/study/improve-log.json", `${JSON.stringify({ rounds: TREES + TWEAKS, kept: used + changes, trees: used, limitChanges: changes, familyExamples: examples.length, trainingClips: clips, realClips: real, retiredPilot: pilot, candidates: N, heldBack: best }, null, 2)}\n`);
 log(`${TREES + TWEAKS} rounds tried, ${used + changes} kept. Held-back training clips: ${JSON.stringify(best)}`);

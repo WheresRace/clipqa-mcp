@@ -76,7 +76,9 @@ ClipQA looks for changes over time. A misspelled label that stays on screen need
 
 The [catalog](docs/HOW-IT-WORKS.md) describes **9,956 variations of 32 glitch types**. The [study](docs/STUDY.md) explains how we measure detection and unwanted reports on drawn scenes and recorded footage. Injecting a known fault gives us its exact location and timing. It leaves open how often the scanner finds naturally occurring bugs.
 
-In a [pilot on 23 recordings](docs/STUDY.md), ClipQA flagged **75 of 86** injected glitches and **34 of 43** untouched stretches. Treat each report as a lead. For a shorter list, set `minConfidence` to `0.8` on `scan_clip` or `stop_recording`. That found 57 injected glitches and flagged 24 untouched stretches.
+In a [paired study on 40 recordings](docs/study/AUDIT.md), the default scanner matched **122 of 146** injected faults and flagged **40 of 75** untouched stretches. It named the right glitch family in 45 of 146 cases. Review the frames before acting on a diagnosis.
+
+If a missed bug matters more than extra reports, use `scan_clip` with `highSensitivity: true`. This runs both models over the same evidence. It matched **138 of 146** injections and flagged **50 of 75** untouched stretches in an exploratory comparison. Extra leads are marked `secondary: true`.
 
 ## Capture and privacy
 

@@ -5,9 +5,30 @@ The study asks two questions:
 1. When there is a glitch, does ClipQA report it at the right time and place?
 2. When there is no glitch, does it stay quiet?
 
-## Results
+## Paired comparison
 
-This is a pilot study. The checked-in [model log](../benchmarks/study/improve-log.json) records 120 optimization rounds on 399 generated clips, including validation clips. The default training command proposes 1,000 changes. Its output is separate from the model evaluated here.
+The [new comparison](study/AUDIT.md) runs both decision policies on the same evidence from a fresh recording sample. The [anonymous CSV](study/audit.csv) contains one row per stretch. Each row has its injection label, detection, correct-family indicator and count of unmatched reports for each version. No video, file paths or window titles are included.
+
+We moved all 344 stretches from the previous recording pilot into development. We added 494 generated clips. The [training log](../benchmarks/study/improve-log.json) includes 167 validation clips used to select changes. A group of recordings with the same normalized title stays together during validation. The training procedure tried 700 additional decision trees and 300 threshold changes. A separate forest votes on the family of localized changes. A tie or lack of majority leaves the visual rules in charge.
+
+For the paired comparison we used the opposite half of the title groups from the pilot and excluded the first group used for early experiments. We tried six stretches from one recording per group. Groups reflect titles, so applications may recur. The original recordings are private. You can check the arithmetic from the public rows or apply the protocol to your library. A different library will produce different numbers. Use a fresh checkout with full Git history and Node 22.12 or 24.
+
+```sh
+npm ci
+node --import tsx benchmarks/study/real.ts draw --set audit --per-app 1 --turns 6
+node --import tsx benchmarks/study/audit.ts
+node --import tsx benchmarks/study/audit.ts --drawn
+```
+
+The [generated comparison](study/SYNTHETIC.md) samples four signatures per family and 96 controls with fresh seeds. Its [CSV](study/synthetic.csv) uses the same columns. This comparison weights families equally. Four examples cannot establish reliable per-family accuracy.
+
+High sensitivity was proposed after looking at the paired results. Its numbers are exploratory. It adds reports from the previous policy when no current candidate overlaps in time and covers at least half of the larger region. This can increase both matches and unwanted reports. The comparison scores the complete candidate lists before tool output limits, feedback from users or merging across chunk boundaries.
+
+The baseline loads the previous model and thresholds from Git. Both versions see the same decoded frames, and the same matching rule is used for both. The test measures sensitivity to injected faults. Untouched footage has no human annotations, so reports there may reflect real rendering problems, recording artifacts or intentional effects. Neither the detection rate nor a passing software test establishes perfect accuracy.
+
+## Historical pilot for 0.5.0
+
+These figures describe the earlier model trained on 399 generated clips over 120 rounds. Its recording sample is now development data. Do not use those recordings to estimate accuracy for the updated model.
 
 The drawn sample uses every 41st signature, 120 controls and 16 H.264 checks. It was used during development. For the recording study, the first 17 test groups were reserved for diagnostics, including investigation of repeated frames. The linked results use the remaining groups. No private recordings or titles are included.
 
@@ -15,7 +36,7 @@ The drawn sample uses every 41st signature, 120 controls and 16 H.264 checks. It
 | --- | ---: | ---: | ---: |
 | 0.5 default | 75/86 | 29/86 | 34/43 |
 | 0.5 with `minConfidence: 0.8` | 57/86 | 22/86 | 24/43 |
-| Earlier heuristic baseline | 55/86 | ? | 27/43 |
+| Earlier heuristic baseline | 55/86 | n/a | 27/43 |
 
 The default flagged many untouched stretches. A match only means a report overlapped an injection. It does not establish that the injection caused the report. The optional filter reduces reports and misses more faults. The score is a ranking heuristic. The two-clip difference between the filtered mode and the earlier baseline is too small to establish superiority.
 
@@ -60,7 +81,7 @@ Most clips go to the scanner as raw frames. A small group is also saved as H.264
 Drawn scenes are not real apps. The second test cuts short pieces out of recordings of real apps and games.
 
 - One piece in three is left untouched. The others get one known glitch from the database.
-- We grouped recordings by normalized window title and split those groups between training and testing. Different titles can belong to the same app. The shipped trees used generated clips only.
+- We grouped recordings by normalized window title and split those groups between training and testing. Different titles can belong to the same app. The original 0.5.0 trees used generated clips only.
 - Glitches that would not be visible are left out, for example a freeze where nothing moves.
 - A report on an untouched piece counts against ClipQA. Some of these may be real glitches in the recording, so this number can be too high.
 
@@ -98,7 +119,7 @@ npm ci
 npm run study -- --step 41 --clean 120 --videos 16
 ```
 
-This repeats the drawn sample above. It **overwrites** the files in `docs/study`. For the full study:
+This repeats the drawn sample with the currently checked-out model. It **overwrites** the files in `docs/study`. For the full study:
 
 ```sh
 npm run study

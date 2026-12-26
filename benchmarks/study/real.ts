@@ -29,6 +29,7 @@ const [, , command, output] = process.argv, SET = text("set") ?? "test", PER_APP
 const config = resolveConfig(), runner = new NodeCommandRunner(), media = new MediaProcessor(config.ffmpegPath, config.ffprobePath, runner), folder = "benchmarks/study/.cache";
 try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not allowed here */ }
 
+if (!["train", "test", "audit"].includes(SET)) throw new Error("Unknown study split");
 const TURNS = Number(text("turns") ?? 6);
 interface Source { video: string; app: string; id: number; url?: string }
 interface Footage { app: string; set: "train" | "test"; title: string; url: string; license: string }
@@ -41,7 +42,7 @@ async function sources(): Promise<Source[]> {
   }
   const apps = [...Map.groupBy(found, f => f.app)].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
   // Big and small apps go to both groups by turns.
-  return apps.filter((_, i) => (i % 2 === 0) === (SET === "train")).flatMap(([app, list], a) => Array.from({ length: Math.min(PER_APP, list.length) }, (_, k) => ({ ...list[Math.floor(k * list.length / Math.min(PER_APP, list.length))]!, app: `app-${a + 1}`, id: a * 1000 + k })));
+  return apps.filter((_, i) => (i % 2 === 0) === (SET !== "test")).flatMap(([app, list], a) => Array.from({ length: Math.min(PER_APP, list.length) }, (_, k) => ({ ...list[Math.floor(k * list.length / Math.min(PER_APP, list.length))]!, app: `app-${a + 1}`, id: a * 1000 + k })));
 }
 
 function cut(video: string, start: number, seconds: number, filter: string, bytes: number): Promise<Uint8Array[]> {
@@ -71,14 +72,15 @@ async function stretch(s: Source, turn: number) {
   const frames = await cut(s.video, start, need + .05, `fps=${fps},${filter}`, w * h * 3);
   return frames.length < FRAMES + BEFORE + AFTER ? undefined : { real: { frames, fps, name: s.app }, start };
 }
-const seedOf = (s: Source, turn: number) => (SET === "train" ? 20_000_000 : 30_000_000) + s.id * 1000 + turn, file = (n: number | string) => path.join(folder, `real-${SET}-${n}.bin`);
+const seedOf = (s: Source, turn: number) => (SET === "audit" ? 100_000_000 : SET === "train" ? 20_000_000 : 30_000_000) + s.id * 1000 + turn, file = (n: number | string) => path.join(folder, `real-${SET}-${n}.bin`);
 
 async function draw(): Promise<void> {
   await fs.mkdir(folder, { recursive: true });
   const all = await sources(), started = Date.now(), done = new Set<number>(), count = signatures().length; let made = 0, hidden = 0;
   for await (const d of readClips(file(part))) done.add(d.seed);
   // One stretch in three is left untouched, the others get an oddity. Signatures are spread evenly over the database.
-  const jobs = all.filter((_, i) => i % parts === part).flatMap(s => Array.from({ length: TURNS }, (_, turn) => ({ s, turn })));
+  // Audit uses the opposite title groups to the original pilot. Exclude the first group used in early development.
+  const jobs = all.filter((s, i) => i % parts === part && (SET !== "audit" || s.id >= 1000)).flatMap(s => Array.from({ length: TURNS }, (_, turn) => ({ s, turn })));
   let last: Source | undefined;
   for (const { s, turn } of jobs) {
     if (last && last !== s && last.url) await fs.rm(last.video, { force: true });
@@ -88,7 +90,7 @@ async function draw(): Promise<void> {
     const signature = turn % 3 === 0 ? -1 : Math.floor(random(seed)() * count), clip = drawClip(seed, signature < 0 ? undefined : signatures()[signature], piece.real);
     // For example a freeze put where nothing moves: there is nothing to see, so there is nothing to find.
     if (clip.truth && clip.truth.change < VISIBLE) { hidden++; continue; }
-    const d = examine({ seed, signature, baseline: SET === "test", rows: SET === "train" }, clip); if (SET === "train" && seed % 5) d.evidence = { ...d.evidence, transients: [] };
+    const d = examine({ seed, signature, baseline: SET !== "train", rows: SET === "train" }, clip); if (SET === "train" && seed % 5) d.evidence = { ...d.evidence, transients: [] };
     const body = serialize(d), head = Buffer.alloc(4); head.writeUInt32LE(body.length); await fs.appendFile(file(part), Buffer.concat([head, body]));
     if (++made % 25 === 0) console.log(`[${((Date.now() - started) / 1000).toFixed(0)}s] ${made} clips, ${hidden} oddities not visible, of ${jobs.length - done.size}`);
   }
@@ -116,7 +118,7 @@ async function report(): Promise<void> {
   }
   if (!t.n || !t.clean) throw new Error("No usable comparison. Draw both injected and untouched stretches before reporting.");
   const p = (k: number, n: number) => { if (!n) return "n/a"; const [a, b] = interval(k, n); return `${(k / n * 100).toFixed(1)}% (${(a * 100).toFixed(1)}% to ${(b * 100).toFixed(1)}%)`; };
-  const rows: Array<[string, string]> = [["Oddities found", p(t.found, t.n)], ["Named with the right kind", p(t.named, t.n)], ["Found at the exact first frame", p(t.exact, t.found)], ["Untouched stretches with a report", p(t.alarmed, t.clean)], ["Extra report next to an oddity", p(t.extra, t.n)], ...(SET === "test" ? [["Oddities found by v0.4", p(t.old, t.n)], ["Untouched stretches flagged by v0.4", p(t.oldAlarmed, t.clean)]] as Array<[string, string]> : [])];
+  const rows: Array<[string, string]> = [["Oddities found", p(t.found, t.n)], ["Named with the right kind", p(t.named, t.n)], ["Found at the exact first frame", p(t.exact, t.found)], ["Untouched stretches with a report", p(t.alarmed, t.clean)], ["Extra report next to an oddity", p(t.extra, t.n)], ...(SET !== "train" ? [["Oddities found by v0.4", p(t.old, t.n)], ["Untouched stretches flagged by v0.4", p(t.oldAlarmed, t.clean)]] as Array<[string, string]> : [])];
   const markdown = `# Recorded footage with minimum confidence ${minConfidence}\n\n| Measure | Result |\n|---|---|\n${rows.map(r => `| ${r[0]} | ${r[1]} |`).join("\n")}\n\n${t.n} stretches with an oddity and ${t.clean} untouched ones, from ${recordings.size} recordings across ${apps.size} window-title groups.\n\n| Group | Clips | Found | Named correctly |\n|---|---:|---:|---:|\n${[...by].sort((a, b) => a[0].localeCompare(b[0])).map(([k, [n, f, m]]) => `| ${k} | ${n} | ${(f! / n! * 100).toFixed(0)}% | ${(m! / n! * 100).toFixed(0)}% |`).join("\n")}\n`;
   console.log(markdown); console.log("reported on untouched footage:", [...kinds].sort((a, b) => b[1] - a[1]).map(([a, b]) => `${a}=${b}`).join(" "));
   if (output && !output.startsWith("--")) {

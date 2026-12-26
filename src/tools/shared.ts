@@ -86,7 +86,7 @@ export function eventsNear(events: QaEvent[], seconds: number, window: number): 
 /** Name that stays the same between recordings of one app, so lessons carry over. */
 export const appOf = (s: RecordingSession): string => (s.target.title ?? `screen ${s.target.screenIndex ?? 0}`).toLowerCase().replace(/\.[a-z0-9]{2,4}$/, "").replace(/[\d*●•]+/g, "").replace(/\s+/g, " ").trim() || "unnamed";
 
-export interface ScanOptions { start?: number | undefined; end?: number | undefined; region?: Region | undefined }
+export interface ScanOptions { highSensitivity?: boolean; start?: number | undefined; end?: number | undefined; region?: Region | undefined }
 export async function scanInput(c: Context, session: RecordingSession, options: ScanOptions = {}): Promise<{ input: ScanInput; version: string; duration: number; steady: boolean }> {
   const info = await c.media.probe(session.videoPath), start = options.start ?? 0, crop = options.region;
   if (start >= info.lastFrame) throw new Error(`startSeconds must be before the end of the clip (${info.lastFrame} s).`);
@@ -101,7 +101,7 @@ export async function scanInput(c: Context, session: RecordingSession, options: 
 export async function scanClip(c: Context, session: RecordingSession, options: ScanOptions = {}): Promise<ScanResult & { nextStartSeconds?: number }> {
   const { input, version, duration, steady } = await scanInput(c, session, options);
   await c.memory.load();
-  const result = await scan(input, { version, memory: c.memory, app: appOf(session) });
+  const result = await scan(input, { version, highSensitivity: options.highSensitivity ?? false, memory: c.memory, app: appOf(session) });
   if (!steady) result.blindSpots.unshift("This video has an uneven frame rate, so some reported freezes may come from the recorder and not from the app.");
   await c.store.update(session.id, s => ({ ...s, scan: { at: new Date().toISOString(), issues: result.issues, ignored: result.ignored, startSeconds: input.start, endSeconds: result.coverage.endSeconds } }));
   return { ...result, ...(input.end < Math.min(options.end ?? duration, duration) - .05 ? { nextStartSeconds: Number((input.end - 1).toFixed(3)) } : {}) };
@@ -109,7 +109,7 @@ export async function scanClip(c: Context, session: RecordingSession, options: S
 
 const sentence = (i: FoundIssue) => {
   const f = family(i.family), at = i.region, where = i.measured.areaPercent >= 60 ? "whole picture" : `${at.y + at.height / 2 < .34 ? "top" : at.y + at.height / 2 > .66 ? "bottom" : "middle"} ${at.x + at.width / 2 < .34 ? "left" : at.x + at.width / 2 > .66 ? "right" : "centre"}`;
-  return { id: i.id, issue: f.title, severity: i.severity, startSeconds: i.startSeconds, endSeconds: i.endSeconds, where, ...(where === "whole picture" ? {} : { region: Object.fromEntries(Object.entries(at).map(([k, v]) => [k, Number(v.toFixed(3))])) }), ...(i.occurrences > 1 ? { times: i.occurrences } : {}), confidence: i.confidence, looksLike: f.looksLike, likelyCauses: f.causes, check: f.check, signature: i.signature };
+  return { id: i.id, ...(i.secondary ? { secondary: true } : {}), issue: f.title, severity: i.severity, startSeconds: i.startSeconds, endSeconds: i.endSeconds, where, ...(where === "whole picture" ? {} : { region: Object.fromEntries(Object.entries(at).map(([k, v]) => [k, Number(v.toFixed(3))])) }), ...(i.occurrences > 1 ? { times: i.occurrences } : {}), confidence: i.confidence, looksLike: f.looksLike, likelyCauses: f.causes, check: f.check, signature: i.signature };
 };
 
 /** The scan as an agent reads it: what is wrong, where, why, and what was not covered. */

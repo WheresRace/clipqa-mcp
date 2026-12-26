@@ -7,7 +7,18 @@ export const FEATURES = ["frames", "seconds", "share", "cells", "strength", "fil
 
 /** Flat tree: [feature, limit, left, right] per split; a leaf is [-1, value, 0, 0]. */
 export type Tree = number[][];
-export interface Model { bias: number; cut: number; trees: Tree[] }
+export interface FamilyModel { names: string[]; trees: Tree[] }
+export function classify(model: FamilyModel, x: ArrayLike<number>): string | undefined {
+  const votes = new Uint16Array(model.names.length);
+  for (const tree of model.trees) {
+    let node = tree[0]!;
+    while (node[0]! >= 0) node = tree[x[node[0]!]! <= node[1]! ? node[2]! : node[3]!]!;
+    votes[node[1]!]!++;
+  }
+  const best = Math.max(...votes);
+  return best > model.trees.length / 2 ? model.names[votes.indexOf(best)] : undefined;
+}
+export interface Model { families?: FamilyModel; bias: number; cut: number; trees: Tree[] }
 
 export function score(model: Model, x: ArrayLike<number>): number {
   let sum = model.bias;

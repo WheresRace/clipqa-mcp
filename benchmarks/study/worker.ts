@@ -42,15 +42,7 @@ export function examine(job: Job, clip: Clip): Drawn {
   const evidence = extractor.finish();
   let rows: Float32Array | undefined, labels: Uint8Array | undefined;
   if (job.rows) {
-    const v = clip.truth, m = .02, picked = describe(evidence).slice(0, 120).flatMap(({ t, x }) => {
-      if (!v) return [{ x, y: 0 }];
-      if (t.on >= v.on - 1 && t.off <= v.off + 1) {
-        const near = t.x0 / evidence.cols <= v.region.x + v.region.width + m && (t.x1 + 1) / evidence.cols >= v.region.x - m && t.y0 / evidence.rows <= v.region.y + v.region.height + m && (t.y1 + 1) / evidence.rows >= v.region.y - m;
-        return near ? [{ x, y: 1 }] : [];
-      }
-      return t.on > v.off + 2 || t.off < v.on - 2 ? [{ x, y: 0 }] : [];
-    });
-    rows = Float32Array.from(picked.flatMap(r => r.x)); labels = Uint8Array.from(picked.map(r => r.y));
+    ({ rows, labels } = trainingRows(evidence, clip.truth));
     if (!isHeld(job.seed)) evidence.transients = [];
   }
   return { ...(rows && labels ? { rows, labels } : {}), seed: job.seed, signature: job.signature, fps: clip.fps, context: clip.context, background: clip.background, ordinary: clip.ordinary, evidence, milliseconds: performance.now() - started, ...(clip.truth ? { truth: { on: clip.truth.on, off: clip.truth.off, region: clip.truth.region, change: clip.truth.change } } : {}), ...(old ? { old } : {}) };
@@ -59,3 +51,16 @@ import { analyzeMotion } from "../../src/visual.js";
 const analyze = (s: { fps: number; start: number; scores: number[]; means: number[] }, fps: number) => { const m = analyzeMotion(s, fps); return [...m.pops.map(p => Math.round(p.timestamp * fps)), ...m.hitches.flatMap(h => { const a = Math.round(h.start * fps), out = []; for (let i = a; i <= Math.round(h.end * fps); i++) out.push(i); return out; })]; };
 
 parentPort?.on("message", (jobs: Job[]) => parentPort!.postMessage(jobs.map(run)));
+
+export function trainingRows(evidence: Evidence, v: Drawn["truth"]) {
+  const m = .02, picked = describe(evidence).slice(0, 120).flatMap(({ t, x }) => {
+    if (!v) return [{ x, y: 0 }];
+    if (t.on >= v.on - 1 && t.off <= v.off + 1) {
+      const near = t.x0 / evidence.cols <= v.region.x + v.region.width + m && (t.x1 + 1) / evidence.cols >= v.region.x - m && t.y0 / evidence.rows <= v.region.y + v.region.height + m && (t.y1 + 1) / evidence.rows >= v.region.y - m;
+      return near ? [{ x, y: 1 }] : [];
+    }
+    return t.on > v.off + 2 || t.off < v.on - 2 ? [{ x, y: 0 }] : [];
+  });
+  const rows = Float32Array.from(picked.flatMap(r => r.x)); const labels = Uint8Array.from(picked.map(r => r.y));
+  return { rows, labels };
+}

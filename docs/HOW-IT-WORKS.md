@@ -36,6 +36,8 @@ Many normal things also change and return, such as a blinking text cursor. A set
 
 The trees were trained by `npm run improve`. It proposes one small change at a time and keeps it only if clips held back from the learning are judged better. The [study](STUDY.md) uses other clips.
 
+For localized changes, 41 trees also vote on the glitch family. They use the strongest measured component, with one training example per eligible clip. A strict majority can change the suggested family. Dedicated rules still handle lines, edge bars and missing textures. These names are hypotheses to check against the frames.
+
 ## 5. Look back
 
 A glitch often happens more than once. After each pass, ClipQA takes what it found and searches the clip again. It is less strict about changes that are in the same place and look alike. It stops when a pass adds nothing, or after 12 passes.

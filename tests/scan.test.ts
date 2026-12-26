@@ -7,7 +7,8 @@ import { resolveConfig } from "../src/config.js";
 import { MediaProcessor } from "../src/media.js";
 import { NodeCommandRunner } from "../src/process-runner.js";
 import { closest, FAMILIES, search, signatureCount, signatures } from "../src/scan/catalog.js";
-import { decide } from "../src/scan/decide.js";
+import { classify, type FamilyModel } from "../src/scan/model.js";
+import { additionalIssues, decide, type Issue } from "../src/scan/decide.js";
 import { Extractor } from "../src/scan/extract.js";
 import { Memory } from "../src/scan/memory.js";
 import { scan, type FoundIssue, type ScanInput } from "../src/scan/scan.js";
@@ -100,6 +101,8 @@ describe("scanning real video files", () => {
       expect(first.json.issues).toHaveLength(2); expect(first.pictures).toBe(2);
       expect(first.json.issues[0]).toMatchObject({ severity: "blocker", where: "whole picture", startSeconds: .75 }); expect(first.json.issues[0].check).toBeTruthy();
       const pop = first.json.issues[1];
+      const sensitive = await call("scan_clip", { highSensitivity: true, pictures: 0 });
+      expect(sensitive.json.issues).toEqual(first.json.issues);
       const strict = await call("scan_clip", { minConfidence: 1 });
       expect(strict.json.filtered).toBe(2);
       expect(strict.json.issues).toEqual([]);
@@ -145,4 +148,45 @@ it("distinguishes recurring capture repeats from an isolated hitch or a longer f
   activity.fill(0, 44, 49);
   const hitches = decide(evidence).issues.filter(issue => issue.family === "hitch");
   expect(hitches.map(issue => [issue.on, issue.off])).toEqual([[44, 49], [100, 101]]);
+});
+
+it("requires a strict majority to replace the visual rule with a learned family", () => {
+  const model: FamilyModel = { names: ["resize", "dropout"], trees: [
+    [[0, 1, 1, 2], [-1, 0], [-1, 1]],
+    [[-1, 0]],
+  ] };
+  expect(classify(model, [1])).toBe("resize");
+  expect(classify(model, [2])).toBeUndefined();
+  model.trees.push([[-1, 1]]);
+  expect(classify(model, [2])).toBe("dropout");
+});
+
+it("reuses tree scores without reusing the previous cutoff or a different model", () => {
+  const reader = new Extractor(320, 180, 30);
+  const frame = new Uint8Array(reader.bytes).fill(128);
+  for (let t = 0; t < 30; t++) {
+    const pixels = frame.slice();
+    if (t === 14) for (let y = 20; y < 60; y++) pixels.fill(210, y * 320 + 40, y * 320 + 100);
+    reader.push(pixels);
+  }
+  const evidence = reader.finish(), scores = new WeakMap();
+  expect(evidence.transients.length).toBeGreaterThan(0);
+  // Isolate the local classifier. The same rectangle also changes whole-frame contrast.
+  for (const series of Object.values(evidence.series)) series.fill(series[0]!);
+  const model = { bias: 1, cut: .5, trees: [] };
+  const visible = decide(evidence, { model, scores });
+  expect(visible.issues.length).toBeGreaterThan(0);
+  for (const other of [{ ...model, cut: .99 }, { ...model, bias: -10 }]) {
+    const result = decide(evidence, { model: other, scores });
+    expect(result).toEqual(decide(evidence, { model: other }));
+    expect(result.issues).toHaveLength(0);
+  }
+});
+
+it("keeps distinct second opinions while suppressing overlapping duplicates", () => {
+  const a: Issue = { ...issue("blink", 0), on: 0, off: 2 };
+  const later = { ...a, on: 2, off: 3 };
+  const elsewhere = { ...a, region: { ...a.region, x: .6 } };
+  const extra = additionalIssues([a], [{ ...a, family: "resize" }, later, elsewhere]);
+  expect(extra).toEqual([{ ...later, secondary: true }, { ...elsewhere, secondary: true }]);
 });

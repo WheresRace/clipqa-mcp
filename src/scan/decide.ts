@@ -4,7 +4,8 @@ import { maxHold } from "./extract.js";
 import { closest, durationOf, extentOf, family, strengthOf, type Context, type Duration, type Severity } from "./catalog.js";
 import type { Region } from "../types.js";
 import { median } from "./numbers.js";
-import { describe, score, type Model } from "./model.js";
+import { classify, describe, score, type Model } from "./model.js";
+import sensitive from "./sensitive.json" with { type: "json" };
 import tuned from "./thresholds.json" with { type: "json" };
 import trained from "./model.json" with { type: "json" };
 
@@ -22,6 +23,7 @@ export interface Issue {
   measured: { frames: number; areaPercent: number; strength: number; colour?: [number, number, number] };
   /** Pass of the look-back loop that found it. */
   pass: number;
+  secondary?: boolean;
 }
 
 interface Hit { family: string; variant: string; on: number; off: number; box: Box; area: number; strength: number; margin: number; count: number; full: boolean; colour?: [number, number, number]; duration?: Duration; pass: number }
@@ -47,14 +49,35 @@ export function nameColour(rgb: [number, number, number]): string {
 /** A problem already found elsewhere in the clip. */
 export interface Hint { region: Region; strength: number; frames: number }
 
-export interface DecideOptions { hints?: Hint[]; thresholds?: Thresholds; model?: Model; /** Turn the look-back loop off (for the ablation study). */ lookBack?: boolean; /** Extra acceptance for things the user taught ClipQA: returns a multiplier. */ taught?: (box: Region, frames: number, strength: number) => number }
+/** Scoped to one scan (or a threshold search) over immutable evidence. */
+export type ScoreCache = WeakMap<Evidence, { trees: Model["trees"]; bias: number; rows: Array<[Transient, number, number[]]> }>;
+export interface DecideOptions {
+  scores?: ScoreCache;
+  hints?: Hint[];
+  thresholds?: Thresholds;
+  model?: Model;
+  /** Turn off the look-back loop for the ablation study. */
+  lookBack?: boolean;
+  /** Sensitivity multiplier for issues marked as missed. */
+  taught?: (box: Region, frames: number, strength: number) => number;
+}
 
 const regionOf = (e: Evidence, b: Box): Region => ({ x: b.x0 / e.cols, y: b.y0 / e.rows, width: (b.x1 - b.x0 + 1) / e.cols, height: (b.y1 - b.y0 + 1) / e.rows });
 
 /** How far each candidate is past the point where the model calls it a glitch (1 = exactly there). */
-function marginsOf(e: Evidence, options: DecideOptions): Map<Transient, number> {
+function marginsOf(e: Evidence, options: DecideOptions, features?: Map<Transient, number[]>): Map<Transient, number> {
   const model = options.model ?? trained as Model, odds = (v: number) => v / (1 - Math.min(.9999, v)), needed = odds(model.cut), out = new Map<Transient, number>();
-  for (const { t, x } of describe(e)) out.set(t, Math.min(20, Math.sqrt(odds(score(model, x)) / needed) * (options.taught?.(regionOf(e, t), t.off - t.on, t.strength) ?? 1)));
+  const cached = options.scores?.get(e);
+  let scored: Array<[Transient, number, number[]]>;
+  if (cached && cached.trees === model.trees && cached.bias === model.bias) scored = cached.rows;
+  else {
+    scored = describe(e).map(({ t, x }) => [t, odds(score(model, x)), x]);
+    options.scores?.set(e, { trees: model.trees, bias: model.bias, rows: scored });
+  }
+  for (const [t, value, x] of scored) {
+    features?.set(t, x);
+    out.set(t, Math.min(20, Math.sqrt(value / needed) * (options.taught?.(regionOf(e, t), t.off - t.on, t.strength) ?? 1)));
+  }
   return out;
 }
 /** Everything that changed and came back, reported or not. */
@@ -97,7 +120,8 @@ export function decide(e: Evidence, options: DecideOptions = {}): { issues: Issu
   }
 
   // ---- Areas that changed and came back.
-  const margins = marginsOf(e, options);
+  const features = new Map<Transient, number[]>();
+  const margins = marginsOf(e, options, features);
 
   const taken = new Set<Transient>();
   let passes = 0; const perPass: number[] = [];
@@ -140,6 +164,15 @@ export function decide(e: Evidence, options: DecideOptions = {}): { issues: Issu
     const area = v.cells / cells, strength = v.parts.reduce((a, t) => a + t.strength * t.cells, 0) / v.cells;
     const named = area >= .6 ? nameWhole(e, v.on, v.off, panX, panY) : nameLocal(e, v.parts, v.box, area);
     const main = v.parts[0]!;
+    const classifier = (options.model ?? trained as Model).families;
+    // Preserve structural rules for full-frame faults, line defects and placeholders.
+    if (classifier && area < .6 && !["bars", "line", "missing-texture"].includes(named.family)) {
+      const predicted = classify(classifier, features.get(main)!);
+      if (predicted && predicted !== named.family) {
+        named.family = predicted;
+        named.variant = family(predicted).variants[0]!;
+      }
+    }
     hits.push({ ...named, on: v.on, off: v.off, box: area >= .6 ? whole : v.box, area, strength, margin: v.margin, count: 1, full: area >= .6, pass: v.pass, colour: toRgb(main.Y, main.U, main.V) });
   }
 
@@ -326,3 +359,18 @@ function nameLocal(e: Evidence, parts: Transient[], box: Box, area: number): Nam
   return { family: "blink", variant: colour, strength };
 }
 const line = (rgb: [number, number, number]) => { const c = nameColour(rgb), spread = Math.max(...rgb) - Math.min(...rgb); return spread < 25 ? rgb[0] > 110 ? "white" : "black" : c === "orange" ? "red" : c === "cyan" ? "blue" : c === "grey" ? "white" : c; };
+
+/** A second opinion on the same pixels, using the frozen 0.5.0 model. */
+export function additionalIssues(primary: Issue[], secondary: Issue[]): Issue[] {
+  return secondary.filter(b => !primary.some(a => {
+    if (a.off <= b.on || b.off <= a.on) return false;
+    const u = a.region, v = b.region;
+    const w = Math.min(u.x + u.width, v.x + v.width) - Math.max(u.x, v.x);
+    const h = Math.min(u.y + u.height, v.y + v.height) - Math.max(u.y, v.y);
+    return w > 0 && h > 0 && w * h >= .5 * Math.max(u.width * u.height, v.width * v.height);
+  })).map(i => ({ ...i, secondary: true }));
+}
+
+export function sensitiveIssues(evidence: Evidence): Issue[] {
+  return decide(evidence, sensitive).issues;
+}

@@ -1,6 +1,6 @@
 {
   "name": "clipqa-mcp",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "MCP server that records an app window, reads every pixel of every frame and tells AI agents about visual glitches such as flicker, pops, tearing and freezes.",
   "type": "module",
   "bin": {

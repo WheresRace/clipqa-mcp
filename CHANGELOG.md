@@ -2,6 +2,13 @@
 
 All notable changes will be documented here.
 
+## 0.5.1 - 2026-12-25
+
+- Retrained detection on 838 clips over 1,000 rounds and added a majority vote for the family of local visual changes.
+- The default generated fewer reports on untouched recordings and missed more injected faults. [Compare the results](docs/study/AUDIT.md).
+- Added `highSensitivity` to `scan_clip` for a second opinion on the same decoded evidence. The additional reports carry `secondary: true`.
+- Reuse tree scores between scan passes for clips with up to 50,000 candidate changes.
+
 ## 0.5.0 - 2026-12-25
 
 ClipQA now finds glitches itself, and has 16 tools instead of 27. **Old tool names no longer work.** See the table below.

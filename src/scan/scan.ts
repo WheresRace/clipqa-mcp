@@ -8,7 +8,7 @@ import type { Region } from "../types.js";
 import { cropFilter } from "../media.js";
 import { signatureCount } from "./catalog.js";
 import { readChunk, type Chunk } from "./chunk.js";
-import { decide, type Hint, type Issue } from "./decide.js";
+import { additionalIssues, sensitiveIssues, decide, type ScoreCache, type Hint, type Issue } from "./decide.js";
 import type { Evidence } from "./extract.js";
 import { strongestIn, type Memory } from "./memory.js";
 
@@ -79,14 +79,17 @@ const joined = (a: Region, b: Region): Region => { const x = Math.min(a.x, b.x),
 /** Issues are reported in whole-frame coordinates, also when only part of the picture was scanned. */
 const inFrame = (r: Region, crop?: Region): Region => crop ? { x: crop.x + r.x * crop.width, y: crop.y + r.y * crop.height, width: r.width * crop.width, height: r.height * crop.height } : r;
 
-export async function scan(input: ScanInput, options: { version: string; memory?: Memory; app?: string } = { version: "" }): Promise<ScanResult> {
+export async function scan(input: ScanInput, options: { version: string; highSensitivity?: boolean; memory?: Memory; app?: string } = { version: "" }): Promise<ScanResult> {
   const began = performance.now(), parts = await pieces(input, options.version), { fps, start } = input;
   const learned = options.memory && options.app !== undefined ? options.memory.sensitivity(options.app) : undefined;
   const taught = learned && ((region: Region, count: number, strength: number) => learned(inFrame(region, input.crop), count, strength));
+  // Hints change between passes, the measured features and tree votes do not.
+  // Bound the extra working set on long, busy recordings.
+  const scores: ScoreCache | undefined = parts.reduce((n, p) => n + p.evidence.transients.length, 0) <= 50_000 ? new WeakMap() : undefined;
   let found: Issue[] = [], passes = 0; const foundPerPass: number[] = [];
   // Look back: every problem found anywhere in the clip becomes a hint for a closer second look everywhere else.
   for (let hints: Hint[] = []; passes < 12;) {
-    const now = parts.flatMap(p => decide(p.evidence, { hints, ...(taught ? { taught } : {}) }).issues
+    const now = parts.flatMap(p => decide(p.evidence, { hints, ...(scores ? { scores } : {}), ...(taught ? { taught } : {}) }).issues
       .map(i => ({ ...i, on: i.on + p.first, off: i.off + p.first }))
       .filter(i => i.on >= p.from && i.on < p.to || (i.on <= p.first && i.off > p.from && p.from > 0)));
     passes++; foundPerPass.push(Math.max(0, now.length - found.length));
@@ -94,18 +97,24 @@ export async function scan(input: ScanInput, options: { version: string; memory?
     if (!grew) break;
     hints = found.filter(i => i.region.width * i.region.height < .6).map(i => ({ region: i.region, strength: i.measured.strength, frames: i.measured.frames }));
   }
+  if (options.highSensitivity) {
+    const other = parts.flatMap(p => sensitiveIssues(p.evidence)
+      .map(i => ({ ...i, on: i.on + p.first, off: i.off + p.first }))
+      .filter(i => i.on >= p.from && i.on < p.to));
+    found.push(...additionalIssues(found, other));
+  }
   found.sort((a, b) => a.on - b.on);
   // The same problem on both sides of a chunk border is one problem.
   const merged: Issue[] = [];
   for (const i of found) {
-    const same = merged.find(m => m.family === i.family && i.on <= m.off + 2 && share(m.region, i.region) > .5);
+    const same = merged.find(m => m.secondary === i.secondary && m.family === i.family && i.on <= m.off + 2 && share(m.region, i.region) > .5);
     if (!same) { merged.push({ ...i }); continue; }
     same.off = Math.max(same.off, i.off); same.region = joined(same.region, i.region); same.occurrences = Math.max(same.occurrences, i.occurrences); same.confidence = Math.max(same.confidence, i.confidence); same.measured = { ...same.measured, frames: same.off - same.on };
   }
   for (const i of merged) i.region = inFrame(i.region, input.crop);
   const visible = options.memory && options.app !== undefined ? merged.filter(i => !options.memory!.ignores(options.app!, i, fps)) : merged;
   const frames = Math.max(...parts.map(p => p.first + p.evidence.frames)), rank = { blocker: 0, major: 1, minor: 2 };
-  const issues = visible.sort((a, b) => rank[a.severity] - rank[b.severity] || b.confidence - a.confidence).map(({ on, off, ...i }, k): FoundIssue => ({ id: k + 1, frame: on, startSeconds: Number((start + on / fps).toFixed(3)), endSeconds: Number((start + off / fps).toFixed(3)), ...i }));
+  const issues = visible.sort((a, b) => Number(!!a.secondary) - Number(!!b.secondary) || rank[a.severity] - rank[b.severity] || b.confidence - a.confidence).map(({ on, off, ...i }, k): FoundIssue => ({ id: k + 1, frame: on, startSeconds: Number((start + on / fps).toFixed(3)), endSeconds: Number((start + off / fps).toFixed(3)), ...i }));
   return {
     issues, ignored: merged.length - visible.length,
     coverage: { startSeconds: start, endSeconds: Number((start + frames / fps).toFixed(3)), frames, width: input.width, height: input.height, fps, pixelsRead: frames * input.width * input.height, signatures: signatureCount(), passes, foundPerPass, tookSeconds: Number(((performance.now() - began) / 1000).toFixed(2)) },

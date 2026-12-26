@@ -55,6 +55,8 @@ This page shows the main tasks. Your agent sees the full list of parameters when
 { "clip": "C:\\videos\\bug.mp4", "startSeconds": 10, "endSeconds": 25 }
 ```
 
+Set `highSensitivity: true` on `scan_clip` to run the previous model over the same decoded evidence too. The primary results appear first. Additional candidates have `secondary: true`. Check the `more` count and increase `maxIssues` if needed. This costs more processing and may flag intentional motion.
+
 Both scan tools accept `minConfidence` from 0 to 1. The default of 0 shows all candidates. Try 0.8 for a shorter first review. The score ranks evidence and is not a calibrated probability. The response gives a `filtered` count when it hides candidates. Issue IDs stay the same for `judge_issue`.
 
 One call covers up to 180 seconds. For a longer clip the reply has `nextStartSeconds`. Call `scan_clip` again with that as `startSeconds`.

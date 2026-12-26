@@ -24,6 +24,17 @@ node scripts/check-launch.mjs
 
 The GitHub workflow runs the software tests on Windows, Linux and macOS. It does not test screen capture on them.
 
+## Rebuild the training sample
+
+The 0.5.1 experiment retired the old pilot to development and reserved opposite title groups for evaluation. From a fresh checkout of the 0.5.0 model and thresholds with the updated training scripts, use the same recording library throughout. Use a single study worker for a stable order when drawing new training clips. Different recording libraries and worker schedules will yield different fitted weights.
+
+```sh
+node --import tsx benchmarks/study/real.ts draw --set test --per-app 5 --turns 6
+npm run improve -- --step 29 --clean 150 --retire-pilot
+```
+
+This overwrites the local model, thresholds and training log. Once the pilot is retired, use the separate audit commands in [the study](STUDY.md) for evaluation. The generic training command ignores local recordings unless explicitly requested.
+
 ## Live capture on Windows
 
 This test is off by default. Install the better capture method first (see [Capture](CAPTURE.md#windows)), then run in PowerShell:

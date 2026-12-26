@@ -31,11 +31,12 @@ export async function overview(c: Context, s: RecordingSession, start: number, e
 export function registerInspection(c: Context): void {
   tool(c, "scan_clip", "Scan a clip", "Read every pixel of every frame and report what should not look like that: flashes, flicker, things popping in or out, tearing, freezes, shaking, z-fighting, corruption and more. After its first pass it looks back over its own results and searches again until a pass finds nothing new. Up to 180 seconds per call.", z.object({
     clip, startSeconds: z.number().min(0).optional(), endSeconds: z.number().positive().optional(), region: region.optional(),
+    highSensitivity: z.boolean().default(false).describe("Include extra leads from a second model. More false alarms."),
     minConfidence: z.number().min(0).max(1).default(0).describe("Hide weaker reports. This score is not a probability."),
     pictures: z.number().int().min(0).max(8).default(3).describe("Before / wrong / after pictures for the worst issues."), maxIssues: z.number().int().min(1).max(100).default(20),
     motion: z.boolean().default(false).describe("Also measure smoothness, real frame rate, pacing, easing, sharpness and exposure."),
   }), { readOnly: true }, async a => {
-    const s = await findClip(c, a.clip), out = await describeScan(c, s, await scanClip(c, s, { start: a.startSeconds, end: a.endSeconds, region: a.region }), a.pictures, a.maxIssues, a.minConfidence);
+    const s = await findClip(c, a.clip), out = await describeScan(c, s, await scanClip(c, s, { start: a.startSeconds, end: a.endSeconds, region: a.region, highSensitivity: a.highSensitivity }), a.pictures, a.maxIssues, a.minConfidence);
     if (a.motion) { const r = await range(c, s, a.startSeconds, a.endSeconds); out.splice(1, 0, text({ motion: (await measureMotion(c, s, r.start, r.end, a.region)).summary })); }
     return out;
   });
