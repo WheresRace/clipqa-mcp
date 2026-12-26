@@ -73,15 +73,15 @@ export class MediaProcessor {
   }
 
   private async readInfo(videoPath: string, version: string): Promise<VideoInfo> {
-    const result = await this.runner.run(this.ffprobePath, ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-show_entries", "stream=width,height,avg_frame_rate,r_frame_rate:stream_side_data=rotation:format=duration", "-of", "json", videoPath]);
+    const result = await this.runner.run(this.ffprobePath, ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-show_streams", "-show_format", "-of", "json", videoPath]);
     if (result.code !== 0) throw new Error(`Unable to inspect clip: ${conciseError(result.stderr)}`);
-    const data = JSON.parse(result.stdout) as { streams?: Array<{ width?: number; height?: number; avg_frame_rate?: string; r_frame_rate?: string; side_data_list?: Array<{ rotation?: number }> }>; format?: { duration?: string } };
+    const data = JSON.parse(result.stdout) as { streams?: Array<{ width?: number; height?: number; avg_frame_rate?: string; r_frame_rate?: string; tags?: { rotate?: string }; side_data_list?: Array<{ rotation?: number }> }>; format?: { duration?: string } };
     const stream = data.streams?.[0], duration = Number(data.format?.duration);
     if (!stream?.width || !stream.height) throw new Error("This file has no video.");
     if (!Number.isFinite(duration)) throw new Error("FFprobe returned an invalid duration.");
     const rate = (text = "") => { const [n, d] = text.split("/").map(Number), value = n! / (d ?? 1); return Number.isFinite(value) && value > 0 ? value : undefined; };
     const average = rate(stream.avg_frame_rate), nominal = rate(stream.r_frame_rate), fps = average ?? nominal ?? 30;
-    const turned = Math.abs(stream.side_data_list?.find(s => s.rotation)?.rotation ?? 0) % 180 === 90;
+    const turned = Math.abs(stream.side_data_list?.find(s => s.rotation)?.rotation ?? Number(stream.tags?.rotate ?? 0)) % 180 === 90;
     // A steady clip's average differs from its nominal rate only by rounding at the ends.
     const steady = nominal !== undefined && Math.abs(nominal - fps) / fps < .02;
     return { duration, fps, exactFps: steady ? nominal : fps, steady, width: turned ? stream.height : stream.width, height: turned ? stream.width : stream.height, lastFrame: Math.max(0, Math.floor((duration - 1 / fps) * 1000) / 1000), version };
